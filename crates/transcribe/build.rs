@@ -85,6 +85,10 @@ fn main() {
     cpp.compile("shackstack_whisper");
     c.compile("shackstack_ggml");
 
+    // ggml reads the processor's name from the registry.
+    if os == "windows" {
+        println!("cargo:rustc-link-lib=advapi32");
+    }
     println!("cargo:rerun-if-changed=vendor");
     println!("cargo:rerun-if-changed=csrc");
 }
