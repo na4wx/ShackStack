@@ -5,5 +5,5 @@ TS_RS_EXPORT_DIR = { value = "packages/contracts/generated", relative = true }
 # of them), and M_PI, which its headers only define on request.
 CC_x86_64_pc_windows_msvc = "clang-cl"
 CXX_x86_64_pc_windows_msvc = "clang-cl"
-CFLAGS_x86_64_pc_windows_msvc = "-D_USE_MATH_DEFINES"
-CXXFLAGS_x86_64_pc_windows_msvc = "-D_USE_MATH_DEFINES -EHsc"
+CFLAGS_x86_64_pc_windows_msvc = "-D_USE_MATH_DEFINES -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"
+CXXFLAGS_x86_64_pc_windows_msvc = "-D_USE_MATH_DEFINES -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -EHsc"

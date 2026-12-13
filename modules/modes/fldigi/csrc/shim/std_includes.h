@@ -3,6 +3,9 @@
 #ifdef __cplusplus
 #include <algorithm>
 #include <climits>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #endif
