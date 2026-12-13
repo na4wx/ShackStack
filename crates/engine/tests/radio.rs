@@ -683,3 +683,23 @@ fn a_refused_repeater_setting_sends_nothing_and_stays_armed() {
     assert!(!snap.repeater.unwrap().shift);
     assert!(b.commands().is_empty());
 }
+
+#[test]
+fn recalling_a_repeater_tunes_the_radio_and_keys_nothing() {
+    let mut b = voice("recall");
+    let entry = shackstack_domain::frequency::SavedFrequency {
+        name: "Club".into(),
+        rx_hz: 146_940_000,
+        mode: "fm".into(),
+        tx_hz: Some(146_340_000),
+        tone: "encode".into(),
+        tone_dhz: 1000,
+        ..Default::default()
+    };
+    b.station.handle(Command::SaveFrequency { entry }).unwrap();
+    b.station.handle(Command::RecallFrequency { id: 1 }).unwrap();
+    b.until("tuned", |s, _| s.rig.as_ref().is_some_and(|r| r.dial_hz == Some(146_940_000)));
+    let snap = b.station.snapshot(0);
+    assert_eq!(snap.active_module.as_deref(), Some("shackstack.mode.fm"));
+    assert!(!b.keyed() && !b.commands().iter().any(|c| c.starts_with("TX")));
+}

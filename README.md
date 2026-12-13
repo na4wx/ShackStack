@@ -4,7 +4,7 @@ An amateur radio station application for desktop, with a headless service.
 
 **State:** over 200 operating modes ([list](docs/MODES.md)), from a sound card, a recording or an SDR; a
 logbook with contest, QSL and upload tools; DX cluster, reception reports, Winlink mail, maps and satellite
-passes; radio tuning. Talk and send transmit on a connected radio, but **it has never keyed a real one**: do the
+passes; radio tuning; optional on-device voice-to-text for FM, AM and SSB. Talk and send transmit on a connected radio, but **it has never keyed a real one**: do the
 [first test](docs/bench-checklist.md) into a dummy load.
 Most of it has only been tested against simulations or its own signals. See
 [what is blocked or unbuilt](docs/BLOCKERS.md).

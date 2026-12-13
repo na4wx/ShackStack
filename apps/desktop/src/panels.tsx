@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CallInfo } from "../../../packages/contracts/generated/CallInfo";
 import type { NewContact } from "../../../packages/contracts/generated/NewContact";
 import type { OutputEvent } from "../../../packages/contracts/generated/OutputEvent";
 import type { Snapshot } from "../../../packages/contracts/generated/Snapshot";
 import { message, send } from "./api";
 import Icon from "./icons";
 import Pictures from "./Picture";
+import { CALL, GRID } from "./calls";
+import { LOG_CHANGED } from "./StationPanel";
+import TranscriptView from "./VoiceText";
 
 export const BANDS = ["160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m", "2m", "70cm"];
 const EDGES = [2e6, 4e6, 5.45e6, 7.3e6, 10.15e6, 14.35e6, 18.168e6, 21.45e6, 24.99e6, 29.7e6, 54e6, 148e6, 450e6];
@@ -32,8 +34,6 @@ function logMode(id: string): string | undefined {
   if (id.startsWith("8psk") || id.startsWith("psk")) return "PSK";
   return LOG_FAMILY.find(([prefix]) => id.startsWith(prefix))?.[1];
 }
-/** Words shaped like a callsign. */
-const CALL = /\b([A-Z0-9]{1,3}[0-9][A-Z]{1,4}(?:\/[A-Z0-9]+)?)\b/;
 
 /** A text value persisted by the station, so it survives restarts and mode changes. */
 export function useDraft(key: string): [string, (v: string) => void] {
@@ -57,58 +57,89 @@ export function useDraft(key: string): [string, (v: string) => void] {
   return [state.key === key ? state.value : "", set];
 }
 
-function Decodes({ events, toneHz, onSelect, onAnswer }: {
+const SHOW = ["All", "CQ", "For me", "Not worked"] as const;
+
+function Decodes({ events, toneHz, onSelect, onAnswer, onPick, worked, myCall }: {
   events: OutputEvent[];
   toneHz: number;
   onSelect: (hz: number) => void;
   onAnswer?: (call: string, utc: string | null) => void;
+  onPick: (call: string, grid: string) => void;
+  /** Callsigns already in the log. */
+  worked: Set<string>;
+  myCall: string;
 }) {
-  const rows = events.flatMap((e) => (e.output.kind === "decode" ? [{ seq: e.seq, ...e.output }] : []));
+  const [show, setShow] = useState<(typeof SHOW)[number]>("All");
+  const sender = (r: { caller: string | null; message: string }) => r.caller ?? r.message.split(/\s+/)[1]?.match(CALL)?.[1] ?? null;
+  const mine = (message: string) => !!myCall && message.split(/\s+/).includes(myCall);
+  const all = events.flatMap((e) => (e.output.kind === "decode" ? [{ seq: e.seq, ...e.output }] : []));
+  const rows = all.filter((r) => show === "All" || (show === "CQ" ? r.caller !== null
+    : show === "For me" ? mine(r.message) : !worked.has(sender(r) ?? "")));
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [rows.length]);
+  }, [rows.length, show]);
   return (
-    <div className="decodes mono" ref={box}>
-      <table>
-        <thead>
-          <tr>
-            <th>UTC</th>
-            <th title="Estimated SNR in 2500 Hz. Typically within 3 dB of WSJT-X.">SNR est</th>
-            <th>DT</th>
-            <th>Hz</th>
-            <th>Message</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.seq} aria-selected={Math.abs(r.freq_hz - toneHz) < 1}>
-              <td>{r.utc ?? "—"}</td>
-              <td>{r.snr_db === null ? "—" : Math.round(r.snr_db)}</td>
-              <td>{r.dt_s.toFixed(1)}</td>
-              <td>{Math.round(r.freq_hz)}</td>
-              <td>
-                <button title="Mark this frequency. Does not transmit." onClick={() => onSelect(r.freq_hz)}>{r.message}</button>
-                {onAnswer && r.caller && (
-                  <button className="answer" onClick={() => onAnswer(r.caller!, r.utc)}>Answer</button>
-                )}
-              </td>
+    <>
+      <div className="row filters" role="group" aria-label="Show decodes">
+        {SHOW.map((f) => (
+          <button key={f} type="button" aria-pressed={show === f} onClick={() => setShow(f)}>{f}</button>
+        ))}
+        <span className="muted">{rows.length === all.length ? `${all.length} decodes` : `${rows.length} of ${all.length}`}</span>
+      </div>
+      <div className="decodes mono" ref={box}>
+        <table>
+          <thead>
+            <tr>
+              <th>UTC</th>
+              <th title="Estimated SNR in 2500 Hz. Typically within 3 dB of WSJT-X.">SNR est</th>
+              <th>DT</th>
+              <th>Hz</th>
+              <th>Message</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {rows.length === 0 && <p className="muted">Decodes appear when a time slot ends.</p>}
-    </div>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const call = sender(r);
+              const done = !!call && worked.has(call);
+              return (
+                <tr key={r.seq} aria-selected={Math.abs(r.freq_hz - toneHz) < 1}
+                  className={mine(r.message) ? "mine" : done ? "worked" : r.caller ? "cq" : ""}>
+                  <td>{r.utc ?? "—"}</td>
+                  <td>{r.snr_db === null ? "—" : Math.round(r.snr_db)}</td>
+                  <td>{r.dt_s.toFixed(1)}</td>
+                  <td>{Math.round(r.freq_hz)}</td>
+                  <td>
+                    <button title="Mark this frequency and put the station in the log form. Does not transmit."
+                      onClick={() => {
+                        onSelect(r.freq_hz);
+                        if (call) onPick(call, r.message.match(GRID)?.[1] ?? "");
+                      }}>{r.message}</button>
+                    {done && <span className="muted" title="Worked before">✓</span>}
+                    {onAnswer && r.caller && (
+                      <button className="answer" onClick={() => onAnswer(r.caller!, r.utc)}>Answer</button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {all.length === 0 && <p className="muted">Decodes appear when a time slot ends.</p>}
+      </div>
+    </>
   );
 }
 
-export function ModulePanel({ snap, events, onSelect, onAnswer, onCall }: {
+export function ModulePanel({ snap, events, onSelect, onAnswer, onCall, onPick, worked }: {
   snap: Snapshot;
   events: OutputEvent[];
   onSelect: (hz: number) => void;
   onAnswer?: (call: string, utc: string | null) => void;
   /** A callsign in the received text was clicked. */
   onCall: (call: string) => void;
+  onPick: (call: string, grid: string) => void;
+  worked: Set<string>;
 }) {
   const module = snap.modules.find((m) => m.manifest.id === snap.active_module);
   const [notes, setNotes] = useDraft(`notes.${snap.active_module ?? "none"}`);
@@ -122,7 +153,8 @@ export function ModulePanel({ snap, events, onSelect, onAnswer, onCall }: {
   return (
     <section className="panel" aria-label={module.manifest.name}>
       {module.manifest.view === "decodes" ? (
-        <Decodes events={events} toneHz={snap.analysis_hz} onSelect={onSelect} onAnswer={onAnswer} />
+        <Decodes events={events} toneHz={snap.analysis_hz} onSelect={onSelect} onAnswer={onAnswer}
+          onPick={onPick} worked={worked} myCall={snap.profile.callsign} />
       ) : module.manifest.view === "picture" ? (
         <Pictures events={events} session={snap.generation}
           empty={`${module.manifest.name}: no picture received yet. ${module.manifest.description}`} />
@@ -139,6 +171,8 @@ export function ModulePanel({ snap, events, onSelect, onAnswer, onCall }: {
         {snap.measurements.map((f) => <p key={f.label} className="muted mono">{f.label}: {f.value}</p>)}
       </>
       ) : (
+        <>
+        {module.manifest.capabilities.includes("voice_clips") && <TranscriptView onCall={onCall} />}
         <dl className="measurements">
           {snap.measurements.length === 0 && (
             <dd className="muted">{module.manifest.name}: {snap.source ? "play to measure." : "choose an input or a recording above."}</dd>
@@ -150,6 +184,7 @@ export function ModulePanel({ snap, events, onSelect, onAnswer, onCall }: {
             </div>
           ))}
         </dl>
+        </>
       )}
       <details className="notes">
         <summary>Notes for {module.manifest.name}{notes && " •"}</summary>
@@ -172,34 +207,15 @@ const blank: NewContact = {
   rst_sent: "599", rst_rcvd: "599", grid: "", notes: "",
 };
 
-/** What the callsign itself says about where the station is. */
-function Station({ call, practice }: { call: string; practice: boolean }) {
-  const [info, setInfo] = useState<CallInfo | null>(null);
-  useEffect(() => {
-    setInfo(null);
-    if (call.trim().length < 3) return;
-    const id = setTimeout(() => void send({ type: "lookup", call, practice })
-      .then((r) => r.type === "lookup" && setInfo(r.data)).catch(() => {}), 250);
-    return () => clearTimeout(id);
-  }, [call, practice]);
-  if (!info?.entity) return null;
-  return (
-    <p className="muted callinfo" title="From the callsign prefix; a grid or zone received on air is better.">
-      {info.entity} · {info.continent} · CQ {info.cq_zone} · ITU {info.itu_zone}
-      {info.bearing_deg !== null && info.distance_km !== null && ` · ${info.bearing_deg.toFixed(0)}°, ${info.distance_km.toFixed(0)} km`}
-      {info.worked_before > 0 && <strong> · worked {info.worked_before}×</strong>}
-    </p>
-  );
-}
-
-export function ContactForm({ snap, replayUtc, dialHz, draft, setDraft }: {
+export function ContactForm({ snap, replayUtc, dialHz, draft, setDraft, wantPractice, setWantPractice }: {
   snap: Snapshot;
   replayUtc: string | null;
   dialHz: number;
   draft: string;
   setDraft: (v: string) => void;
+  wantPractice: boolean;
+  setWantPractice: (v: boolean) => void;
 }) {
-  const [wantPractice, setWantPractice] = useState(false);
   // A recording is never a live contact.
   const practice = wantPractice || (!!snap.source && !snap.source.live);
   const [status, setStatus] = useState("");
@@ -237,22 +253,46 @@ export function ContactForm({ snap, replayUtc, dialHz, draft, setDraft }: {
             setDraft("");
             setMhz(null);
             setReceived("");
+            window.dispatchEvent(new Event(LOG_CHANGED));
           })
           .catch((err) => setStatus(message(err)));
       }}
     >
-      <h2>
-        Log contact {practice ? <span className="badge">PRACTICE</span> : <span className="live">LIVE LOG</span>}
-      </h2>
-      {(!snap.source || snap.source.live) && (
-        <label className="check">
-          <input type="checkbox" checked={wantPractice} onChange={(e) => setWantPractice(e.target.checked)} /> Practice entry
-        </label>
-      )}
-      <Station call={c.call} practice={practice} />
+      <div className="heading">
+        <h2>Log contact</h2>
+        {practice ? <span className="badge">PRACTICE</span> : <span className="live">LIVE LOG</span>}
+        {(!snap.source || snap.source.live) && (
+          <label className="check">
+            <input type="checkbox" checked={wantPractice} onChange={(e) => setWantPractice(e.target.checked)} /> Practice
+          </label>
+        )}
+      </div>
       <div className="grid">
-        {field("Callsign", "call", "wide")}
+        {field("Callsign", "call", "half callsign")}
+        {field("Grid", "grid", "half")}
+        {field("RST sent", "rst_sent")}
+        {field("RST received", "rst_rcvd")}
         <label className="wide">
+          MHz
+          <input inputMode="decimal" value={mhz ?? (c.freq_hz ? (c.freq_hz / 1e6).toFixed(6) : "")}
+            onChange={(e) => {
+              setMhz(e.target.value);
+              update({ freq_hz: Math.max(0, Math.round((Number(e.target.value) || 0) * 1e6)) });
+            }} />
+        </label>
+        <label className="half">
+          Mode
+          <select value={c.mode} onChange={(e) => update({ mode: e.target.value })}>
+            {MODES.map((m) => <option key={m}>{m}</option>)}
+          </select>
+        </label>
+        <label className="half">
+          Band
+          <select value={c.band} onChange={(e) => update({ band: e.target.value })}>
+            {BANDS.map((b) => <option key={b}>{b}</option>)}
+          </select>
+        </label>
+        <label className="full">
           Start (UTC)
           <span className="row">
             <input name="start_utc" placeholder="now" value={c.start_utc}
@@ -262,29 +302,6 @@ export function ContactForm({ snap, replayUtc, dialHz, draft, setDraft }: {
             </button>
           </span>
         </label>
-        <label>
-          Band
-          <select value={c.band} onChange={(e) => update({ band: e.target.value })}>
-            {BANDS.map((b) => <option key={b}>{b}</option>)}
-          </select>
-        </label>
-        <label>
-          MHz
-          <input inputMode="decimal" value={mhz ?? (c.freq_hz ? (c.freq_hz / 1e6).toFixed(6) : "")}
-            onChange={(e) => {
-              setMhz(e.target.value);
-              update({ freq_hz: Math.max(0, Math.round((Number(e.target.value) || 0) * 1e6)) });
-            }} />
-        </label>
-        <label>
-          Mode
-          <select value={c.mode} onChange={(e) => update({ mode: e.target.value })}>
-            {MODES.map((m) => <option key={m}>{m}</option>)}
-          </select>
-        </label>
-        {field("Grid", "grid")}
-        {field("RST sent", "rst_sent")}
-        {field("RST received", "rst_rcvd")}
         {contest.contest && (
           <label className="full" title="What the other station sent after the signal report">
             {contest.contest} exchange received (you send {contest.exchange.replace("#", String(contest.next_serial).padStart(3, "0"))})
@@ -293,7 +310,15 @@ export function ContactForm({ snap, replayUtc, dialHz, draft, setDraft }: {
         )}
         {field("Notes", "notes", "full")}
       </div>
-      <button className="primary" type="submit"><Icon name="check" />{practice ? "Save practice contact" : "Save contact"}</button>
+      <div className="row actions">
+        <button className="primary" type="submit"><Icon name="check" />{practice ? "Save practice contact" : "Save contact"}</button>
+        <button type="button" disabled={!draft} onClick={() => {
+          setDraft("");
+          setMhz(null);
+          setReceived("");
+          setStatus("");
+        }}>Clear</button>
+      </div>
       <p role="status">{status}</p>
     </form>
   );

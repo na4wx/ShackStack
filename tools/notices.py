@@ -55,6 +55,7 @@ for name, version, licence, where in [
     ("libm17", "c749bb4", "GPL-2.0-or-later", "modules/modes/digital-voice"),
     ("ardopcf", "e27af04", "MIT", "modules/modes/ardop"),
     ("cty.dat", "20261130", "MIT", "crates/services/vendor/cty"),
+    ("whisper.cpp", "c331e9c", "MIT", "crates/transcribe/vendor/whisper"),
 ]:
     folder = ROOT / where
     add("generic", name, version, licence, folder)

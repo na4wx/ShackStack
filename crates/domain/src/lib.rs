@@ -5,12 +5,14 @@ pub mod accessory;
 pub mod alerts;
 pub mod assist;
 pub mod bands;
+pub mod frequency;
 pub mod geo;
 pub mod macros;
 pub mod module;
 pub mod operating;
 pub mod protocol;
 pub mod records;
+pub mod transcript;
 
 /// Version of the client/engine protocol.
 pub const PROTOCOL_VERSION: u32 = 1;

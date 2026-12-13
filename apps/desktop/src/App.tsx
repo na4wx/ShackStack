@@ -16,6 +16,8 @@ import Messages from "./Messages";
 import Operating from "./Operating";
 import Recorder from "./Recorder";
 import { ContactForm, ModulePanel, readDraft, useDraft } from "./panels";
+import StationPanel, { useContacts } from "./StationPanel";
+import SavedFrequencies from "./SavedFrequencies";
 import Settings, { type SettingsTab } from "./Settings";
 import Spectrum from "./Spectrum";
 import { PREF, pref, setPref } from "./prefs";
@@ -146,7 +148,12 @@ export default function App() {
   const [contact, setContact] = useDraft("logbook.entry");
   const [tab, setTab] = useState<"activity" | "contact">("activity");
   const [collapsed, setCollapsed] = useState(false);
-  const [height, setHeight] = useState(() => Number(localStorage.getItem("spectrumHeight")) || 36);
+  // Text modes need their room for reading, so the spectrum starts shorter there
+  // and each kind of mode remembers its own split.
+  const [heights, setHeights] = useState(() => ({
+    wide: Number(localStorage.getItem("spectrumHeight")) || 36,
+    text: Number(localStorage.getItem("spectrumHeight.text")) || 24,
+  }));
   const [theme, setTheme] = useState(() => localStorage.getItem("theme") ?? "midnight");
   const [saved, setSaved] = useState("");
   const [txSettings, setTxSettings] = useState<TxSettings>({ dialMhz: "14.074", audioHz: 1500, parity: 0 });
@@ -155,7 +162,10 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("theme", theme);
   }, [theme]);
-  useEffect(() => localStorage.setItem("spectrumHeight", String(height)), [height]);
+  useEffect(() => {
+    localStorage.setItem("spectrumHeight", String(heights.wide));
+    localStorage.setItem("spectrumHeight.text", String(heights.text));
+  }, [heights]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "." && (e.ctrlKey || e.metaKey)) void stopTx().catch(() => {});
@@ -187,6 +197,11 @@ export default function App() {
   const origin = source?.utc_origin ? Date.parse(source.utc_origin) : null;
   const replayUtc = origin === null || !snap ? null : new Date(origin + snap.position_s * 1000).toISOString();
   const active = snap?.modules.find((m) => m.manifest.id === snap.active_module);
+  // Voice has a transcript to read, so it splits like the text modes.
+  const split = active?.manifest.view === "transcript" || active?.manifest.capabilities.includes("voice_clips") ? "text" : "wide";
+  const height = heights[split];
+  const setHeight = (next: number | ((h: number) => number)) =>
+    setHeights((all) => ({ ...all, [split]: typeof next === "function" ? next(all[split]) : next }));
   const manualHz = Math.round(Number(txSettings.dialMhz) * 1e6) || 0;
   const dial = source && !source.live ? (source.dial_hz ?? 0) : snap?.rig?.connected ? (snap.rig.dial_hz ?? 0) : manualHz;
   const openSettings = (t: SettingsTab) => {
@@ -194,6 +209,13 @@ export default function App() {
     setView("settings");
   };
   const theirs = readDraft(contact).call ?? "";
+  const [wantPractice, setWantPractice] = useState(false);
+  // A recording is never a live contact.
+  const practice = wantPractice || (!!source && !source.live);
+  const contacts = useContacts(practice);
+  const worked = new Set(contacts.map((c) => c.contact.call));
+  const pick = (call: string, grid: string) =>
+    setContact(JSON.stringify({ ...readDraft(contact), call, ...(grid ? { grid } : {}) }));
   const setTheirs = (call: string) => setContact(JSON.stringify({ ...readDraft(contact), call }));
 
   const stepMode = (by: number) => {
@@ -282,8 +304,8 @@ export default function App() {
           else setTxSettings((t) => ({ ...t, dialMhz: (hz / 1e6).toFixed(6) }));
         }} />}
         {view === "settings" && (
-          <Settings snap={snap} tab={settingsTab} setTab={setSettingsTab} theme={theme} setTheme={setTheme} resetLayout={() => {
-            setHeight(36);
+          <Settings snap={snap} dialHz={dial} tab={settingsTab} setTab={setSettingsTab} theme={theme} setTheme={setTheme} resetLayout={() => {
+            setHeights({ wide: 36, text: 24 });
             setCollapsed(false);
           }} />
         )}
@@ -334,14 +356,14 @@ export default function App() {
                 </div>
                 <div className="divider" role="separator" aria-orientation="horizontal" aria-label="Resize spectrum" tabIndex={0}
                   onKeyDown={(e) => {
-                    if (e.key === "ArrowUp") setHeight((h) => Math.max(20, h - 4));
+                    if (e.key === "ArrowUp") setHeight((h) => Math.max(16, h - 4));
                     if (e.key === "ArrowDown") setHeight((h) => Math.min(65, h + 4));
                   }}
                   onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
                   onPointerMove={(e) => {
                     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
                     const box = e.currentTarget.parentElement!.getBoundingClientRect();
-                    setHeight(Math.min(65, Math.max(20, ((e.clientY - box.top - 40) / box.height) * 100)));
+                    setHeight(Math.min(65, Math.max(16, ((e.clientY - box.top - 40) / box.height) * 100)));
                   }} />
               </>
             )}
@@ -354,7 +376,7 @@ export default function App() {
                 ))}
               </div>
               <div className="activity">
-                <ModulePanel snap={snap} events={events} onCall={setTheirs}
+                <ModulePanel snap={snap} events={events} onCall={setTheirs} onPick={pick} worked={worked}
                   onSelect={(hz) => void run({ type: "select_audio_frequency", hz: Math.round(hz), generation: snap.generation })}
                   onAnswer={snap.radio_ready || snap.tx.state === "armed" || snap.tx.state === "scheduled" ? (call, utc) => {
                     // Answer in the slot opposite to the one the call was heard in.
@@ -370,7 +392,19 @@ export default function App() {
                 )}
                 {active?.manifest.capabilities.includes("transmit") && <Operating snap={snap} audioHz={txSettings.audioHz} />}
               </div>
-              <ContactForm snap={snap} replayUtc={replayUtc} dialHz={dial} draft={contact} setDraft={setContact} />
+              <div className="logside">
+                <ContactForm snap={snap} replayUtc={replayUtc} dialHz={dial} draft={contact} setDraft={setContact}
+                  wantPractice={wantPractice} setWantPractice={setWantPractice} />
+                <StationPanel call={theirs} practice={practice} contacts={contacts} events={events}
+                  myCall={snap.profile.callsign} onPick={pick}
+                  channels={active?.manifest.capabilities.includes("voice_clips") && (
+                    <SavedFrequencies snap={snap} dialHz={dial} onManage={() => openSettings("frequencies")}
+                      onPickWithoutRadio={(hz, mode) => {
+                        setTxSettings((t) => ({ ...t, dialMhz: (hz / 1e6).toFixed(6) }));
+                        chooseMode({ type: "select_module", id: `shackstack.mode.${mode}` });
+                      }} />
+                  )} />
+              </div>
             </div>
           </>
         )}

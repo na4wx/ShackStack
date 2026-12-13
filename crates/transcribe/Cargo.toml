@@ -1,0 +1,11 @@
+[package]
+name = "shackstack-transcribe"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[build-dependencies]
+cc = "1"

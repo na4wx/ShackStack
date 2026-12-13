@@ -140,6 +140,32 @@ pub enum Command {
     },
     /// Recorded voice messages.
     ListClips,
+    ListFrequencies,
+    SaveFrequency {
+        entry: crate::frequency::SavedFrequency,
+    },
+    DeleteFrequency {
+        #[ts(type = "number")]
+        id: u64,
+    },
+    /// Tunes the radio to a saved frequency with its repeater settings.
+    RecallFrequency {
+        #[ts(type = "number")]
+        id: u64,
+    },
+    /// Voice-to-text settings, models and recent transcripts.
+    Transcription,
+    SetTranscription {
+        enabled: bool,
+        model: String,
+    },
+    DownloadSpeechModel {
+        id: String,
+    },
+    CancelSpeechDownload,
+    DeleteSpeechModel {
+        id: String,
+    },
     /// Starts recording a voice memory from this microphone; `None` stops and keeps it.
     RecordMemory {
         mic_id: Option<String>,
@@ -920,6 +946,8 @@ pub enum Reply {
     Contacts(Vec<Contact>),
     Export { path: String, text: String },
     Draft(Option<String>),
+    Frequencies(Vec<crate::frequency::SavedFrequency>),
+    Transcription(crate::transcript::Transcription),
     Sdr(Option<SdrStatus>),
     Recorder(crate::records::RecorderStatus),
     Confirmations(crate::records::ConfirmationPreview),

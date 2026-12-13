@@ -67,6 +67,7 @@ pub struct Station {
     /// The radio's audio input and level, as chosen in Settings.
     pub(crate) radio_audio: Option<(String, f32)>,
     pub(crate) memory: Option<crate::clips::Recording>,
+    pub(crate) transcriber: crate::transcribe::Transcriber,
     /// Repeater shift last set from here.
     pub(crate) tx_shift_hz: i64,
     pub(crate) talk: Option<crate::voice::Talk>,
@@ -134,6 +135,7 @@ impl Station {
             radio_output: None,
             radio_audio: None,
             memory: None,
+            transcriber: Default::default(),
             tx_shift_hz: 0,
             talk: None,
             monitor: None,
@@ -163,6 +165,7 @@ impl Station {
         };
         station.restore_profile()?;
         station.restore_online()?;
+        station.restore_transcription()?;
         station.restore_operating()?;
         if let Some(text) = station.logbook.load_draft("station.alerts")? {
             station.alert_rules = serde_json::from_str(&text).unwrap_or_default();
@@ -246,6 +249,15 @@ impl Station {
             Command::SaveMidiBindings { bindings } => return self.save_midi_bindings(bindings),
             Command::RecordMemory { mic_id } => return self.record_memory(mic_id.as_deref()),
             Command::DeleteClip { name } => return self.delete_clip(&name),
+            Command::Transcription => return Ok(self.transcription()),
+            Command::SetTranscription { enabled, model } => self.set_transcription(enabled, &model)?,
+            Command::DownloadSpeechModel { id } => self.download_model(&id)?,
+            Command::CancelSpeechDownload => self.cancel_download(),
+            Command::DeleteSpeechModel { id } => self.delete_model(&id)?,
+            Command::ListFrequencies => return self.list_frequencies(),
+            Command::SaveFrequency { entry } => return self.save_frequency(entry),
+            Command::DeleteFrequency { id } => return self.delete_frequency(id),
+            Command::RecallFrequency { id } => self.recall_frequency(id)?,
             Command::ListClips => return Ok(self.clips()),
             Command::ImportClip { path } => return self.import_clip(&path),
             Command::RecordClip { seconds } => return self.record_clip(seconds),
@@ -490,6 +502,7 @@ impl Station {
         self.drive_automation();
         self.drive_talk();
         self.pump_memory();
+        self.poll_transcription();
         self.drive_hand_key();
     }
 
@@ -547,6 +560,7 @@ impl Station {
         r.playing = false;
         let end = r.seconds();
         self.guarded(|session| session.source_ended(end));
+        self.end_speech();
         self.drain_outputs();
     }
 
@@ -656,6 +670,8 @@ impl Station {
             self.feed_link(&block, rate);
         } else {
             self.guarded(|session| session.process(&block, start_s));
+            let rate = self.source.as_ref().map_or(0, |s| s.info.sample_rate);
+            self.hear_speech(&block, rate);
         }
         self.produce_rows();
         self.drain_outputs();
@@ -945,7 +961,7 @@ impl Station {
     }
 
     /// Prepares the new session first; on failure the current one keeps running.
-    fn select_module(&mut self, id: &str) -> Result<(), StationError> {
+    pub(crate) fn select_module(&mut self, id: &str) -> Result<(), StationError> {
         self.close_link();
         let sample_rate = self.source.as_ref().map_or(12_000, |r| r.info.sample_rate);
         let utc_origin_s = self.source.as_ref().and_then(Source::utc_origin_s);

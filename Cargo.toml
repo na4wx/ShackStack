@@ -28,6 +28,7 @@ shackstack-mode-sstv = { path = "modules/modes/sstv" }
 shackstack-mode-js8 = { path = "modules/modes/js8" }
 shackstack-mode-ardop = { path = "modules/modes/ardop" }
 shackstack-winlink = { path = "crates/winlink" }
+shackstack-transcribe = { path = "crates/transcribe" }
 shackstack-mode-digital-voice = { path = "modules/modes/digital-voice" }
 shackstack-engine = { path = "crates/engine" }
 shackstack-audio = { path = "crates/audio" }

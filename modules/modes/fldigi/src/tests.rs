@@ -178,6 +178,24 @@ fn correlation(a: &[f64], b: &[f64]) -> f64 {
     ab / (aa * bb).sqrt().max(1e-9)
 }
 
+/// Columns that look like lettering: mostly white paper with some solid ink.
+/// Noise is grey all the way down, and silence has no ink.
+fn lettered_columns((w, h, rgb): &(usize, usize, Vec<u8>)) -> usize {
+    const STRIP: usize = 40;
+    let mut count = 0;
+    for top in (0..h / STRIP).map(|i| i * STRIP) {
+        for x in 0..*w {
+            let column = (top..top + STRIP).map(|y| rgb[(y * w + x) * 3]);
+            let white = column.clone().filter(|&v| v > 220).count();
+            let black = column.filter(|&v| v < 40).count();
+            if white >= STRIP / 2 && black >= 3 {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
 /// Hellschreiber has no decoder to ask: the picture of one transmission must
 /// look much more like the same text than like other text.
 #[test]
@@ -194,6 +212,11 @@ fn hellschreiber_paints_what_it_sends() {
             write_ppm(mode.id, heard.pictures.values().next().unwrap());
             line
         };
+        let sent = provider.prepare("N0CALL TEST", 1500.0, 12_000, &none).unwrap();
+        let heard = hear(&provider, &sent.samples, 12_000, &[("squelch", 0.0)], 3);
+        let lettered = lettered_columns(heard.pictures.values().next().expect("a picture"));
+        println!("{}: {lettered} lettered columns", mode.name);
+        assert!(lettered >= 40, "{}: the text cannot be read ({lettered})", mode.name);
         let (first, again, other) = (paint("N0CALL TEST"), paint("N0CALL TEST"), paint("WXYZ 87654"));
         let (same, different) = (correlation(&first, &again), correlation(&first, &other));
         println!("{}: same {same:.2} different {different:.2}", mode.name);

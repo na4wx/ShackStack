@@ -8,6 +8,8 @@ import type { AudioDevice } from "../../../packages/contracts/generated/AudioDev
 import { desktop, lease, message, send } from "./api";
 import { PREF, pref, setPref } from "./prefs";
 import Icon, { type IconName } from "./icons";
+import { VoiceTextSettings } from "./VoiceText";
+import { FrequencySettings } from "./SavedFrequencies";
 import ControlsSettings from "./ControlsSettings";
 import Accessories from "./Accessories";
 import Assistant from "./Assistant";
@@ -18,10 +20,10 @@ const DEFAULT_NTP = "pool.ntp.org";
 const NTP_SERVERS = [DEFAULT_NTP, "time.nist.gov", "time.cloudflare.com", "time.google.com", "time.apple.com", "time.windows.com"];
 const CALLSIGN = /^[A-Z0-9/]{3,12}$/;
 
-export type SettingsTab = "station" | "radio" | "audio" | "modes" | "clock" | "alerts" | "appearance" | "remote" | "controls" | "accessories" | "assistant";
+export type SettingsTab = "station" | "radio" | "frequencies" | "audio" | "modes" | "clock" | "alerts" | "appearance" | "remote" | "controls" | "accessories" | "assistant";
 // In the order a new station is set up.
 const TABS: [SettingsTab, string, IconName][] = [
-  ["station", "Station", "user"], ["radio", "Radio Settings", "radio"], ["audio", "Audio", "headset"],
+  ["station", "Station", "user"], ["radio", "Radio Settings", "radio"], ["frequencies", "Frequencies", "antenna"], ["audio", "Audio", "headset"],
   ["clock", "Clock", "clock"], ["accessories", "Accessories", "antenna"], ["assistant", "Assistant", "messages"], ["modes", "Modes", "modes"], ["alerts", "Alerts", "bell"],
   ["appearance", "Appearance", "palette"], ["controls", "Controls", "link"],
   ...(desktop ? [] : [["remote", "Remote control", "link"] as [SettingsTab, string, IconName]]),
@@ -77,9 +79,10 @@ interface Props {
   setTab: (t: SettingsTab) => void;
   setTheme: (t: string) => void;
   resetLayout: () => void;
+  dialHz: number;
 }
 
-export default function Settings({ snap, tab, setTab, theme, setTheme, resetLayout }: Props) {
+export default function Settings({ snap, tab, setTab, theme, setTheme, resetLayout, dialHz }: Props) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [form, setForm] = useState<Profile | null>(null);
   const [status, setStatus] = useState("");
@@ -289,6 +292,8 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, resetLayo
           </div>
         )}
 
+        {tab === "frequencies" && <FrequencySettings dialHz={dialHz} />}
+
         {tab === "audio" && (<>
           <div className="card">
             <h2><Icon name="radio" size={20} />Radio audio</h2>
@@ -340,6 +345,7 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, resetLayo
               <span className="muted">Choices are saved as you make them.</span>
             </div>
           </div>
+          <VoiceTextSettings />
         </>)}
 
         {tab === "clock" && (

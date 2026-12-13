@@ -108,14 +108,21 @@ canvas { width: 100%; display: block; min-height: 0; }
 .divider:hover { background: var(--accent); }
 
 /* Operating workspace */
-.workspace { flex: 1; min-height: 0; display: grid; grid-template-columns: 58fr 42fr; grid-template-rows: minmax(0, 1fr); }
+.workspace { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: minmax(0, 1fr); }
+/* The log form takes only the width it needs; on wide screens the station column sits beside it, otherwise below. */
+.logside { display: flex; flex-direction: column; min-height: 0; overflow: auto; border-left: 1px solid var(--edge); background: color-mix(in srgb, var(--panel-raw) 55%, var(--bg)); }
+.logside > * { flex: none; }
+@media (min-width: 1280px) and (min-height: 541px) {
+  .workspace { grid-template-columns: minmax(0, 1fr) 340px minmax(280px, 0.55fr); }
+  .logside { display: contents; }
+  .logside > * { min-height: 0; overflow: auto; border-left: 1px solid var(--edge); background: color-mix(in srgb, var(--panel-raw) 55%, var(--bg)); }
+}
 .tabs { display: none; }
 .panel { padding: 10px 12px; overflow: auto; min-height: 0; }
 .activity { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
 .activity > .panel { flex: 1 1 0; min-height: 90px; display: flex; flex-direction: column; }
-.activity + .panel { border-left: 1px solid var(--edge); background: color-mix(in srgb, var(--panel-raw) 55%, var(--bg)); }
 .transcript, .decodes { background: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); }
-.transcript { font-size: 20px; line-height: 1.5; min-height: 60px; max-height: 40vh; overflow: auto; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.transcript { font-size: 16px; line-height: 1.45; min-height: 60px; max-height: 40vh; overflow: auto; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .decodes { max-height: 40vh; overflow: auto; }
 .activity .decodes, .activity .transcript { flex: 1; min-height: 60px; max-height: none; }
 .transcript .call, .transcript .call:hover:not(:disabled) { display: inline; border: 0; background: none; padding: 0; min-height: 0; color: var(--accent); text-decoration: underline; font: inherit; }
@@ -130,7 +137,7 @@ canvas { width: 100%; display: block; min-height: 0; }
 .measurements { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
 .measurements > div { background: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); padding: 8px 10px; }
 .measurements dt { font-size: 11px; color: var(--muted); } .measurements dd { margin: 0; }
-.notes { display: block; margin-top: 8px; color: var(--muted); } .notes textarea { width: 100%; display: block; color: var(--text); margin-top: 4px; }
+.notes { display: block; margin-top: 3px; flex: none; color: var(--muted); } .notes textarea { width: 100%; display: block; color: var(--text); margin-top: 4px; }
 
 /* Sending */
 .transmit { border-top: 1px solid var(--edge); border-left: 3px solid transparent; background: var(--panel); padding: 8px 12px; flex: 0 1 auto; min-height: 0; overflow: auto; max-height: 60%; }
@@ -143,7 +150,7 @@ canvas { width: 100%; display: block; min-height: 0; }
 .transmit .macros button { border-radius: 999px; min-height: 30px; }
 .transmit .armline { font-size: 12px; }
 .operating { flex: 0 1 auto; min-height: 0; overflow: auto; max-height: 40%; padding: 0 12px; background: var(--panel); }
-.operating details { margin: 4px 0; }
+.operating details { margin: 1px 0; }
 .operating .row input[type="number"] { width: 72px; flex: none; }
 .transmit .armline label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--muted); }
 .transmit input[type="number"] { width: 72px; flex: none; }
@@ -157,7 +164,14 @@ canvas { width: 100%; display: block; min-height: 0; }
 .transmit .sent { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Forms, tables, pages */
-.contact .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.contact .heading { display: flex; align-items: center; gap: 8px; }
+.contact .heading h2 { margin: 0; }
+.contact .heading label.check { flex-direction: row; margin-left: auto; }
+.contact .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0 10px; }
+.contact .half { grid-column: span 2; }
+.contact .callsign input { text-transform: uppercase; font-size: 18px; font-weight: 700; }
+.contact .actions { gap: 8px; margin: 0; }
+.contact p[role="status"]:empty { display: none; }
 .contact label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
 .contact input, .contact select { color: var(--text); font-size: 14px; width: 100%; min-width: 0; }
 .contact .wide { grid-column: span 2; } .contact .full { grid-column: 1 / -1; }
@@ -241,8 +255,8 @@ td button { min-height: 28px; margin-right: 4px; }
   .workspace { display: flex; flex-direction: column; }
   .tabs { display: flex; flex: none; } .tabs button { flex: 1; border-radius: 0; }
   .tabs [aria-selected="true"] { border-bottom: 2px solid var(--accent); }
-  .workspace > .panel, .workspace > .activity { flex: 1; border: 0; }
-  .show-activity .contact, .show-contact > .activity { display: none; }
+  .workspace > .logside, .workspace > .activity { flex: 1; border: 0; }
+  .show-activity .logside, .show-contact > .activity { display: none; }
   .transcript { font-size: 16px; }
   .transmit { padding: 3px 8px; max-height: 65%; } .transmit .compose input, .transmit .compose button { min-height: 30px; }
   .statusbar { font-size: 11px; gap: 10px; }
@@ -315,3 +329,66 @@ td .body { white-space: pre-wrap; max-height: 8em; overflow: auto; }
 
 .memories { display: flex; flex-direction: column; gap: 6px; }
 .memory { display: inline-flex; gap: 2px; }
+
+.model { align-items: center; margin: 6px 0; }
+.model-name { min-width: 230px; }
+.voicetext { flex: 1; min-height: 80px; overflow: auto; background: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); padding: 8px 12px; }
+.voicetext p { margin: 4px 0; }
+.voicetext .answer { margin-left: 8px; }
+
+.station { padding: 10px 12px; font-size: 13px; }
+.station section + section { margin-top: 14px; border-top: 1px solid var(--edge); padding-top: 10px; }
+.station h3 { margin: 0 0 6px; font-size: 14px; }
+.station p { margin: 4px 0; }
+.station table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.station td { padding: 2px 6px 2px 0; white-space: nowrap; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
+.station button.link, .station button.link:hover:not(:disabled) { border: 0; background: none; padding: 0; min-height: 0; color: var(--accent); text-decoration: underline; font: inherit; }
+.station .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.station .chips button { min-height: 26px; padding: 0 10px; border-radius: 999px; font-family: ui-monospace, monospace; }
+.station .chips button.cq { border-color: var(--accent); color: var(--accent); }
+.station .chips button.worked { color: var(--muted); }
+.station .chips button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent-raw) 22%, transparent); }
+.filters { gap: 4px; margin: 0 0 6px; flex: none; }
+.filters button { min-height: 26px; padding: 0 12px; border-radius: 999px; }
+.filters button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.filters .muted { margin-left: auto; font-size: 12px; }
+.decodes tr.cq td:last-child > button:first-child { color: var(--accent); font-weight: 650; }
+.decodes tr.worked td { color: var(--muted); }
+.decodes tr.mine td { background: color-mix(in srgb, var(--warn) 18%, transparent); }
+
+/* Keep several lines of received text in view; the send box scrolls before the text shrinks. */
+@media (min-height: 700px) { .activity > .panel:has(.transcript) { min-height: 190px; } }
+.transmit .armline .row, .transmit .armline > .handkey { margin: 0; }
+@media (max-height: 800px) {
+  .panel { padding-top: 6px; padding-bottom: 6px; }
+  .transmit { padding-top: 4px; padding-bottom: 4px; }
+  .transmit .row { margin: 3px 0; }
+  .transmit .compose input, .transmit .compose select, .transmit .compose button { min-height: 32px; }
+  .transmit .macros button, .transmit .macros input { min-height: 26px; }
+  .contact .grid { gap: 4px; margin: 4px 0 6px; }
+  .contact input, .contact select, .contact button { min-height: 28px; padding-top: 2px; padding-bottom: 2px; }
+}
+/* Small screens: in text modes the reading area comes before the waterfall and the notes. */
+@media (max-height: 650px) and (min-height: 541px) {
+  .workspace:has(.transcript) .notes, .workspace:has(.transcript) .operating { display: none; }
+  main:has(.transcript) .spectrum-wrap { min-height: 74px; flex-basis: 74px !important; }
+  main:has(.transcript) .transport { padding-top: 2px; padding-bottom: 2px; }
+  .activity > .panel:has(.transcript) { min-height: 118px; }
+}
+
+.station .saved { margin-bottom: 14px; border-bottom: 1px solid var(--edge); padding-bottom: 10px; }
+.saved .head { gap: 8px; margin: 0 0 6px; flex-wrap: wrap; }
+.saved .head h3 { margin: 0 auto 0 0; }
+.saved ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.saved li { display: flex; gap: 4px; }
+.saved .recall { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; text-align: left; align-items: baseline; padding: 4px 8px; height: auto; }
+.saved .recall strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved .recall .muted { grid-column: 1 / -1; font-size: 11px; font-weight: 400; }
+.saved li.on .recall { border-color: var(--accent); color: var(--accent); }
+.card.saved table { width: 100%; border-collapse: collapse; }
+.card.saved th, .card.saved td { text-align: left; padding: 4px 10px 4px 0; vertical-align: middle; }
+.card.saved td:last-child { white-space: nowrap; text-align: right; }
+.savedform { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin: 4px 0 8px; padding: 8px; border: 1px solid var(--edge); border-radius: var(--radius); }
+.savedform label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); }
+.savedform input, .savedform select { color: var(--text); font-size: 14px; width: 100%; min-width: 0; }
+.savedform .wide { grid-column: 1 / -1; }

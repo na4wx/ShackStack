@@ -216,14 +216,14 @@ export default function Transmit({ snap, settings, change, run, theirs, setTheir
         </form>
       )}
 
-      {capabilities.includes("hand_key") && (
-        <HandKey armed={ready} wpm={snap.settings.wpm ?? module?.settings.find((s) => s.key === "wpm")?.default ?? 20}
-          toneHz={settings.audioHz} generation={generation} />
-      )}
 
       {clockWarning && <p className="warn">{clockWarning}</p>}
       <div className="row armline">
         <span className={`state ${snap.radio_ready && !testing ? "warn" : ""}`}>{status}</span>
+        {capabilities.includes("hand_key") && (
+          <HandKey armed={ready} wpm={snap.settings.wpm ?? module?.settings.find((s) => s.key === "wpm")?.default ?? 20}
+            toneHz={settings.audioHz} generation={generation} />
+        )}
         {!snap.radio_ready && desktop && !radioOutput && (
           <button type="button" onClick={setUpAudio}><Icon name="radio" />Set up radio audio…</button>
         )}

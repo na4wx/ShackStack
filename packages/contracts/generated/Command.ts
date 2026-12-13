@@ -9,6 +9,7 @@ import type { Macro } from "./Macro";
 import type { MidiBinding } from "./MidiBinding";
 import type { NewContact } from "./NewContact";
 import type { Profile } from "./Profile";
+import type { SavedFrequency } from "./SavedFrequency";
 import type { UploadAccount } from "./UploadAccount";
 
 export type Command = { "type": "accessory", request: AccessoryRequest, } | { "type": "local_ai", request: LocalAiRequest, } | { "type": "set_contest", setting: ContestSetting, } | { "type": "log_contest_contact", contact: NewContact, received: string, practice: boolean, } | { "type": "set_assistant", settings: AssistantSettings, } | { "type": "acknowledge_message", id: number, audio_hz: number, generation: number, } | { "type": "link_start", target: string | null, bandwidth_hz: number, listen: boolean, 
@@ -35,7 +36,7 @@ ptt_port: string, } | { "type": "disconnect_rig" } | { "type": "list_radios" } |
 /**
  * 0.01 to 1.0 of full scale.
  */
-level: number, minutes: number, } | { "type": "list_clips" } | { "type": "record_memory", mic_id: string | null, } | { "type": "delete_clip", name: string, } | { "type": "tune_radio", dial_hz: number | null, mode: string | null, } | { "type": "set_repeater", shift: string, offset_hz: number, tone: string, tone_dhz: number, 
+level: number, minutes: number, } | { "type": "list_clips" } | { "type": "list_frequencies" } | { "type": "save_frequency", entry: SavedFrequency, } | { "type": "delete_frequency", id: number, } | { "type": "recall_frequency", id: number, } | { "type": "transcription" } | { "type": "set_transcription", enabled: boolean, model: string, } | { "type": "download_speech_model", id: string, } | { "type": "cancel_speech_download" } | { "type": "delete_speech_model", id: string, } | { "type": "record_memory", mic_id: string | null, } | { "type": "delete_clip", name: string, } | { "type": "tune_radio", dial_hz: number | null, mode: string | null, } | { "type": "set_repeater", shift: string, offset_hz: number, tone: string, tone_dhz: number, 
 /**
  * DCS code as printed (023 is 23), for `dcs-encode` and `dcs-squelch`.
  */

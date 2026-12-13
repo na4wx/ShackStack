@@ -3308,6 +3308,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "sha2",
  "shackstack-builtins",
  "shackstack-domain",
  "shackstack-dsp",
@@ -3320,6 +3321,7 @@ dependencies = [
  "shackstack-sdr",
  "shackstack-services",
  "shackstack-storage",
+ "shackstack-transcribe",
  "shackstack-winlink",
 ]
 
@@ -3511,6 +3513,13 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "shackstack-domain",
+]
+
+[[package]]
+name = "shackstack-transcribe"
+version = "0.1.0"
+dependencies = [
+ "cc",
 ]
 
 [[package]]

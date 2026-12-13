@@ -5,6 +5,8 @@
 // every call here.
 
 #include <algorithm>
+#include <cstring>
+#include <new>
 #include <memory>
 #include <string>
 #include <vector>
@@ -447,26 +449,38 @@ const Mode MODES[] = {
 };
 const int MODE_COUNT = static_cast<int>(sizeof(MODES) / sizeof(MODES[0]));
 
+// Several modems never set some of their own members (Hellschreiber's peak level
+// and previous sample among them) and rely on new memory being zero, which it
+// usually is in a freshly started fldigi but not in a long-running program. So
+// each one is built in cleared memory; `delete` releases it as usual.
+template <class T, class Code> T *zeroed(Code code) {
+	void *memory = ::operator new(sizeof(T));
+	std::memset(memory, 0, sizeof(T));
+	// Keeps the compiler from dropping the clear as a store nobody reads.
+	__asm__ __volatile__("" : : "r"(memory) : "memory");
+	return new (memory) T(code);
+}
+
 modem *build(const Mode &m, double center_hz) {
 	progdefaults.PSKsweetspot = center_hz;
 	progStatus.carrier = 0;
 	wf->carrier = center_hz;
 	modem *d = nullptr;
 	switch (m.family) {
-		case MFSK: d = new mfsk(m.code); break;
-		case OLIVIA: d = new olivia(m.code); break;
-		case CONTESTIA: d = new contestia(m.code); break;
-		case DOMINOEX: d = new dominoex(m.code); break;
-		case THOR: d = new thor(m.code); break;
-		case MT63: d = new mt63(m.code); break;
-		case THROB: d = new throb(m.code); break;
-		case PSK: d = new psk(m.code); break;
-		case HELL: d = new feld(m.code); break;
-		case IFKP: d = new ifkp(m.code); break;
-		case FSQ: d = fsq_modem = new fsq(m.code); break;
-		case NAVTEX: d = new navtex(m.code); break;
-		case WEFAX: d = new wefax(m.code); break;
-		case SCAMP: d = new scamp(m.code); break;
+		case MFSK: d = zeroed<mfsk>(m.code); break;
+		case OLIVIA: d = zeroed<olivia>(m.code); break;
+		case CONTESTIA: d = zeroed<contestia>(m.code); break;
+		case DOMINOEX: d = zeroed<dominoex>(m.code); break;
+		case THOR: d = zeroed<thor>(m.code); break;
+		case MT63: d = zeroed<mt63>(m.code); break;
+		case THROB: d = zeroed<throb>(m.code); break;
+		case PSK: d = zeroed<psk>(m.code); break;
+		case HELL: d = zeroed<feld>(m.code); break;
+		case IFKP: d = zeroed<ifkp>(m.code); break;
+		case FSQ: d = fsq_modem = zeroed<fsq>(m.code); break;
+		case NAVTEX: d = zeroed<navtex>(m.code); break;
+		case WEFAX: d = zeroed<wefax>(m.code); break;
+		case SCAMP: d = zeroed<scamp>(m.code); break;
 	}
 	active_modem = d;
 	d->init();
@@ -486,6 +500,8 @@ struct Session {
 	double center_hz, speed;
 	// fldigi keeps the tuned frequency in a global that transmitting also sets.
 	double tuned_hz = 0;
+	// The receive filter width for this Hellschreiber speed, also a global.
+	double hell_bw = 0;
 	bool hell, manual;
 	long quiet = 0;
 	std::unique_ptr<Spectrum> spectrum_of_input;
@@ -533,6 +549,8 @@ void *shackstack_fl_open(int i, double center_hz, double squelch, double speed, 
 	spectrum = s->spectrum_of_input.get();
 	received = &s->in;
 	s->m.reset(build(MODES[i], center_hz));
+	// Building the modem put its own speed's width in the slider.
+	if (s->hell) s->hell_bw = sldrHellBW->value();
 	if (MODES[i].family == WEFAX) static_cast<wefax *>(s->m.get())->set_rx_manual_mode(s->manual);
 	if (spectrum) spectrum->rate = s->m->get_samplerate();
 	s->tuned_hz = modem::frequency;
@@ -565,6 +583,7 @@ int shackstack_fl_receive(void *p, const double *audio, int n, double squelch, c
 		wf->carrier = s->m->get_freq();
 	}
 	s->in.picture.written = false;
+	if (s->hell) progdefaults.HELL_BW = s->hell_bw;
 	s->m->rx_process(audio, n);
 	s->tuned_hz = modem::frequency;
 	// Hellschreiber is shown as it arrives; a picture's last row once it stops growing.

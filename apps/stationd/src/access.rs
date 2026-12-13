@@ -82,6 +82,8 @@ fn needs(command: &Command) -> Role {
         | Solar
         | Reporting
         | SdrStatus
+        | ListFrequencies
+        | Transcription
         | RecorderStatus
         | ConfirmationStatus { .. }
         | ListAttachments
@@ -109,6 +111,9 @@ fn needs(command: &Command) -> Role {
         | ExportQsl { .. }
         | SetActivation { .. }
         | FetchSolar
+        | SaveFrequency { .. }
+        | DeleteFrequency { .. }
+        | SetTranscription { .. }
         | SetSdrReceiver { .. }
         | StartIqRecording { .. }
         | StopIqRecording

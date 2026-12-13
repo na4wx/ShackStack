@@ -73,3 +73,8 @@ remaining work with nothing in the way but effort. Last updated 2026-12-13.
 - Antenna, tuner, amplifier and switch commands (CAT and Hamlib): written from memory, only simulated.
 - Local assistant: tried only against a fake Ollama server; answer quality unmeasured.
 - IC-705/9700 combined tone command; CW sidetone latency; a physical MIDI controller and hot-plug.
+- Voice to text (optional `base.en` and other models): tried on one clean recorded sentence only, never on
+  radio audio. Expect errors on weak or mistuned signals and callsigns; Whisper can invent words. Not fed by
+  digital voice. Speed on slower computers is unmeasured; the whisper.cpp build is untested on Linux and Windows.
+- Saved frequencies: recall tried only on a simulated radio. Split uses the repeater offset, so it stays on one
+  band; cross-band and HF split are not supported.

@@ -40,6 +40,10 @@ The ARDOP modem is ardopcf (https://github.com/pflarue/ardop), Copyright (c) 201
 John Wiseman and Peter LaRue, with a Reed-Solomon coder by Simon Rockliff and the zf_log header by
 wonder-mice.
 
+## Voice to text
+whisper.cpp and ggml (MIT), Georgi Gerganov and contributors (https://github.com/ggml-org/whisper.cpp,
+c331e9c). The speech models are OpenAI's Whisper models (MIT), downloaded only if the operator asks.
+
 ## Other work followed or included
 - SSTV is ShackStack's own code, from the timings in J. L. Barber N7CXI, "Proposal for an SSTV Mode
   Specification" (Dayton, 2000).

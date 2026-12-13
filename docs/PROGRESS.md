@@ -12,7 +12,8 @@ Modes: [MODES.md](MODES.md).
 - Round 3: SCAMP and measurement modes, THOR/FSQ pictures, FSQ commands, JS8 relay, signal classifier,
   sidetone, IQ playback, CoreMIDI, antennas/amplifier/battery, local assistant.
 - Transmit now works like a transceiver (no unlock file or arm step); one-press voice memories.
-- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (335 passed, 4 ignored), `node tools/ui-smoke.mjs`, release `ShackStack.app` builds and starts (window not inspected).
+- Optional voice to text (whisper.cpp), saved frequencies, operating-screen layout, Hellschreiber fix.
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (345 passed, 6 ignored), `node tools/ui-smoke.mjs`, release `ShackStack.app` builds and starts (window not inspected).
 
 ## Next
 1. Operator: bench checklist, off-air checks of the modes, accounts for uploads and Winlink.
