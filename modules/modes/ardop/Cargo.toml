@@ -1,0 +1,16 @@
+[package]
+name = "shackstack-mode-ardop"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+shackstack-domain.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+shackstack-dsp.workspace = true
+
+[build-dependencies]
+cc = "1"

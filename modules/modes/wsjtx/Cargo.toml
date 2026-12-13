@@ -1,0 +1,12 @@
+[package]
+name = "shackstack-mode-wsjtx"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+shackstack-domain.workspace = true
+
+[dev-dependencies]
+shackstack-dsp.workspace = true

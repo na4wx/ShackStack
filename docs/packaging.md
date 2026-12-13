@@ -1,0 +1,22 @@
+# Packaging
+
+```bash
+corepack pnpm --filter @shackstack/desktop tauri build
+```
+
+Output is in `target/release/bundle/`. Builds are **unsigned**; no keys are in this repository.
+
+| Platform | Artifact | State | Signing |
+|---|---|---|---|
+| macOS arm64 | .app, .dmg | .app release build tried locally | Developer ID certificate, then set `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` for Tauri to sign and notarise |
+| macOS Intel | .app, .dmg | not built | as above (`--target x86_64-apple-darwin`) |
+| Windows x64 | .msi / .exe | not built | Authenticode certificate, `bundle.windows.certificateThumbprint` |
+| Linux x86-64 | .deb, .AppImage, .rpm | not built | detached signature |
+| Linux ARM64 | | not assessed | |
+
+- macOS asks for microphone access the first time an audio input is opened (`src-tauri/Info.plist`).
+- Linux serial/audio access for radio control: add the user to `dialout` and `audio`.
+- No automatic updates. Uninstall by removing the app; data stays in the app data folder
+  (macOS `~/Library/Application Support/com.shekinatech.shackstack`), delete it separately.
+- Before distributing: `python3 tools/notices.py` writes the SBOM and notices to `dist-meta/`; ship the notices,
+  fill in packages listed without a licence file, and choose a project licence.

@@ -1,0 +1,11 @@
+[package]
+name = "shackstack-orbit"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sgp4 = "2.4"
+shackstack-domain.workspace = true
+chrono.workspace = true

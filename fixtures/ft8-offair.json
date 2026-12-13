@@ -1,0 +1,5 @@
+{
+  "name": "FT8 off-air recording (2019-11-11)",
+  "provenance": "Two consecutive slots (191111_110615, 191111_110630) joined, from kgoba/ft8_lib test/wav at 9fec6ca (MIT). Real off-air traffic. Reference decode lists are in WSJT-X output format.",
+  "utc_origin": "2019-11-11T11:06:15Z"
+}

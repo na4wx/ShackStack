@@ -1,0 +1,24 @@
+[package]
+name = "shackstack-builtins"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+shackstack-mode-voice.workspace = true
+shackstack-mode-wsjtx.workspace = true
+shackstack-mode-sstv.workspace = true
+shackstack-mode-js8.workspace = true
+shackstack-mode-ardop.workspace = true
+shackstack-mode-digital-voice.workspace = true
+shackstack-domain.workspace = true
+shackstack-mode-cw.workspace = true
+shackstack-mode-fldigi.workspace = true
+shackstack-mode-ft8.workspace = true
+shackstack-mode-packet.workspace = true
+shackstack-mode-keyboard.workspace = true
+shackstack-mode-signal-inspector.workspace = true
+
+[dev-dependencies]
+shackstack-dsp.workspace = true

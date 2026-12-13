@@ -1,0 +1,21 @@
+# Untested template. Build first, install the binary, web files and recordings under /opt/shackstack,
+# and create the user with: useradd --system --home /var/lib/shackstack --groups audio,dialout shackstack
+[Unit]
+Description=ShackStack station service
+After=network.target sound.target
+
+[Service]
+User=shackstack
+Environment=SHACKSTACK_DATA_DIR=/var/lib/shackstack
+Environment=SHACKSTACK_FIXTURES=/opt/shackstack/fixtures
+ExecStart=/opt/shackstack/shackstack-stationd --web /opt/shackstack/web
+Restart=on-failure
+KillSignal=SIGINT
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+StateDirectory=shackstack
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

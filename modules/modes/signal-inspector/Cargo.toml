@@ -1,0 +1,11 @@
+[package]
+name = "shackstack-mode-signal-inspector"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+shackstack-domain.workspace = true
+shackstack-dsp.workspace = true
+rustfft = "6"

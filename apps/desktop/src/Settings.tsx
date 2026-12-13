@@ -1,0 +1,461 @@
+import { useEffect, useState, type ReactNode } from "react";
+import type { AlertRules } from "../../../packages/contracts/generated/AlertRules";
+import type { Command } from "../../../packages/contracts/generated/Command";
+import type { RadioModel } from "../../../packages/contracts/generated/RadioModel";
+import type { Profile } from "../../../packages/contracts/generated/Profile";
+import type { Snapshot } from "../../../packages/contracts/generated/Snapshot";
+import type { AudioDevice } from "../../../packages/contracts/generated/AudioDevice";
+import { desktop, lease, message, send } from "./api";
+import { PREF, pref, setPref } from "./prefs";
+import Icon, { type IconName } from "./icons";
+import ControlsSettings from "./ControlsSettings";
+import Accessories from "./Accessories";
+import Assistant from "./Assistant";
+
+const THEMES = ["midnight", "amber", "daylight", "night", "field", "oled"];
+const BAUD = [4800, 9600, 19200, 38400, 57600, 115200];
+const DEFAULT_NTP = "pool.ntp.org";
+const NTP_SERVERS = [DEFAULT_NTP, "time.nist.gov", "time.cloudflare.com", "time.google.com", "time.apple.com", "time.windows.com"];
+const CALLSIGN = /^[A-Z0-9/]{3,12}$/;
+
+export type SettingsTab = "station" | "radio" | "audio" | "modes" | "clock" | "alerts" | "appearance" | "remote" | "controls" | "accessories" | "assistant";
+// In the order a new station is set up.
+const TABS: [SettingsTab, string, IconName][] = [
+  ["station", "Station", "user"], ["radio", "Radio Settings", "radio"], ["audio", "Audio", "headset"],
+  ["clock", "Clock", "clock"], ["accessories", "Accessories", "antenna"], ["assistant", "Assistant", "messages"], ["modes", "Modes", "modes"], ["alerts", "Alerts", "bell"],
+  ["appearance", "Appearance", "palette"], ["controls", "Controls", "link"],
+  ...(desktop ? [] : [["remote", "Remote control", "link"] as [SettingsTab, string, IconName]]),
+];
+/** Background, panel and accent of each theme, for its preview. */
+const SWATCH: Record<string, [string, string, string]> = {
+  midnight: ["#14171b", "#1b1f25", "#35c7dd"], amber: ["#17130d", "#1f1a12", "#ffb000"],
+  daylight: ["#eef1f4", "#ffffff", "#00677a"], night: ["#0b0000", "#140202", "#dd4a40"],
+  field: ["#000000", "#ffffff", "#ffff00"], oled: ["#000000", "#000000", "#35c7dd"],
+};
+
+/** A dropdown of known values, with room to type another. */
+function Choice({ label, value, fallback = "", options, custom, placeholder, onChange }: {
+  label: string;
+  value: string;
+  /** Shown when nothing has been chosen. */
+  fallback?: string;
+  options: string[];
+  custom: string;
+  placeholder: string;
+  onChange: (v: string) => void;
+}) {
+  const [typing, setTyping] = useState(false);
+  const other = typing || (value !== "" && !options.includes(value));
+  return (
+    <>
+      <label>
+        {label}
+        <select value={other ? "custom" : value || fallback} onChange={(e) => {
+          setTyping(e.target.value === "custom");
+          onChange(e.target.value === "custom" ? "" : e.target.value);
+        }}>
+          {!options.includes("") && !(value || fallback) && !other && <option value="">Choose…</option>}
+          {options.map((o) => <option key={o} value={o}>{o}</option>)}
+          <option value="custom">{custom}</option>
+        </select>
+      </label>
+      {other && (
+        <label>
+          Custom {label.toLowerCase()}
+          <input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+        </label>
+      )}
+    </>
+  );
+}
+
+
+interface Props {
+  snap: Snapshot | null;
+  theme: string;
+  tab: SettingsTab;
+  setTab: (t: SettingsTab) => void;
+  setTheme: (t: string) => void;
+  resetLayout: () => void;
+}
+
+export default function Settings({ snap, tab, setTab, theme, setTheme, resetLayout }: Props) {
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [form, setForm] = useState<Profile | null>(null);
+  const [status, setStatus] = useState("");
+  const [radios, setRadios] = useState<RadioModel[]>([]);
+  const [rules, setRules] = useState<AlertRules | null>(null);
+  const [inputs, setInputs] = useState<AudioDevice[]>([]);
+  const [outputs, setOutputs] = useState<AudioDevice[]>([]);
+  const [audio, setAudio] = useState(() => ({
+    input: pref(PREF.input), radioOutput: pref(PREF.radioOutput), radioLevel: pref(PREF.radioLevel, "10"),
+    mic: pref(PREF.mic), headset: pref(PREF.headset), volume: pref(PREF.volume, "50"),
+  }));
+  const choose = (name: keyof typeof audio, value: string) => {
+    setAudio((a) => ({ ...a, [name]: value }));
+    setPref(PREF[name], value);
+  };
+  const [ports, setPorts] = useState<string[]>([]);
+  const [call, setCall] = useState("");
+  const saveRules = (next: AlertRules) => {
+    setRules(next);
+    void run({ type: "set_alert_rules", rules: next });
+  };
+  const current: Profile = form ?? (snap?.profile.name ? snap.profile : {
+    name: "Home", callsign: "", grid: "", audio_device_id: "", rig_model: "", rig_address: "", rig_baud: 9600, ntp_server: DEFAULT_NTP,
+    ptt_method: "cat", ptt_port: "",
+  });
+  const ntp = current.ntp_server;
+  const edit = (change: Partial<Profile>) => setForm({ ...current, ...change });
+  const run = (command: Command) =>
+    send(command)
+      .then((r) => {
+        if (r.type === "profiles") setProfiles(r.data);
+        if (r.type === "radios") setRadios(r.data);
+        if (r.type === "serial_ports") setPorts(r.data);
+        if (r.type === "audio_inputs") setInputs(r.data);
+        if (r.type === "audio_outputs") setOutputs(r.data);
+        if (r.type === "alert_rules") setRules((old) => old ?? r.data);
+        setStatus("");
+        return true;
+      })
+      .catch((e) => {
+        setStatus(message(e));
+        return false;
+      });
+  useEffect(() => {
+    void run({ type: "list_profiles" });
+    void run({ type: "list_radios" });
+    void run({ type: "list_serial_ports" });
+    void run({ type: "get_alert_rules" });
+    // Listing devices opens none of them.
+    void run({ type: "list_audio_inputs" });
+    void run({ type: "list_audio_outputs" });
+  }, []);
+
+  const field = (key: keyof Profile, label: string, placeholder = "") => (
+    <label>
+      {label}
+      <input value={current[key]} placeholder={placeholder} onChange={(e) => setForm({ ...current, [key]: e.target.value })} />
+    </label>
+  );
+
+  const addCall = () => {
+    const next = call.trim().toUpperCase();
+    if (!rules || !next) return;
+    if (!CALLSIGN.test(next)) {
+      setStatus(`${next} does not look like a callsign.`);
+      return;
+    }
+    // Adding a call turns alerts on; a list that does nothing would mislead.
+    if (!rules.watch.includes(next)) saveRules({ ...rules, enabled: true, watch: [...rules.watch, next] });
+    setCall("");
+    setStatus("");
+  };
+
+  const listen = (output_id: string, volume: string) =>
+    void run({ type: "set_monitor", output_id: output_id || null, volume: Number(volume) / 100 });
+  const device = (label: string, value: string, list: AudioDevice[], none: string, onChange: (v: string) => void) => (
+    <label>
+      {label}
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{none}</option>
+        {value && !list.some((d) => d.id === value) && <option value={value}>(not connected)</option>}
+        {list.map((d) => <option key={d.id} value={d.id}>{d.name}{d.ambiguous && ` (${d.id})`}</option>)}
+      </select>
+    </label>
+  );
+
+  const profileForm = (children: ReactNode, extra?: ReactNode) => (
+    <form onSubmit={(e) => {
+      e.preventDefault();
+      void run({ type: "save_profile", profile: { ...current, ntp_server: current.ntp_server || DEFAULT_NTP } }).then((ok) => ok && setForm(null));
+    }}>
+      <div className="fields">{children}</div>
+      <div className="actions">
+        <button className="primary" type="submit" disabled={!current.name}>
+          <Icon name="save" />{tab === "radio" ? "Save radio settings" : tab === "clock" ? "Save time server" : "Save profile"}
+        </button>
+        {extra}
+        {form && <span className="warn">Unsaved changes</span>}
+        {tab === "station" && snap?.profile.name && (
+          <button type="button" className="danger end" onClick={() => void run({ type: "delete_profile", name: snap.profile.name })}>
+            <Icon name="trash" />Delete profile
+          </button>
+        )}
+      </div>
+    </form>
+  );
+
+  const connected = !!snap?.rig?.connected;
+
+  return (
+    <section className="panel page settings">
+      <div className="settings-tabs" role="tablist" aria-label="Settings">
+        {TABS.map(([id, name, icon]) => (
+          <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}><Icon name={icon} />{name}</button>
+        ))}
+      </div>
+      <div className="settings-body">
+        <p role="status" className="warn">{status}</p>
+
+        {tab === "station" && (
+          <div className="card">
+            <h2><Icon name="user" size={20} />Station profile</h2>
+            <p className="hint">Keep one profile for each place you operate from.</p>
+            <div className="row wrap">
+              {["Home", "Mobile", "Portable", "Remote", ...profiles.map((p) => p.name)]
+                .filter((n, i, all) => all.indexOf(n) === i)
+                .map((name) => {
+                  const saved = profiles.find((p) => p.name === name);
+                  return (
+                    <button key={name} aria-pressed={snap?.profile.name === name} onClick={() => {
+                      if (saved) void run({ type: "activate_profile", name }).then(() => setForm(null));
+                      else setForm({ ...current, name });
+                    }}>
+                      {name}{!saved && " (new)"}
+                    </button>
+                  );
+                })}
+            </div>
+            {profileForm(<>
+              {field("name", "Profile name")}
+              {field("callsign", "Callsign", "Your callsign")}
+              {field("grid", "Grid", "e.g. AA00aa")}
+            </>)}
+          </div>
+        )}
+
+        {tab === "radio" && (
+          <div className="card">
+            <h2><Icon name="radio" size={20} />Radio Settings</h2>
+            <p className="hint">The serial or USB connection that reads and tunes the radio.</p>
+            {profileForm(<>
+              <label>
+                Radio
+                <select value={current.rig_model} onChange={(e) => edit({ rig_model: e.target.value })}>
+                  <option value="">None</option>
+                  {radios.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+              </label>
+              <Choice label="Serial port" value={current.rig_address} options={ports} custom="Other or network (tcp://)…"
+                placeholder="tcp://host:port" onChange={(rig_address) => edit({ rig_address })} />
+              <label>
+                Baud rate (match the radio)
+                <select value={current.rig_baud || 9600} onChange={(e) => edit({ rig_baud: Number(e.target.value) })}>
+                  {BAUD.map((b) => <option key={b} value={b}>{b}</option>)}
+                </select>
+              </label>
+              <label>
+                Push to talk
+                <select value={current.ptt_method || "cat"} onChange={(e) => edit({ ptt_method: e.target.value })}>
+                  <option value="cat">CAT command</option>
+                  <option value="rts">RTS line</option>
+                  <option value="dtr">DTR line</option>
+                  <option value="vox">VOX (the radio keys from the audio)</option>
+                </select>
+              </label>
+              {(current.ptt_method === "rts" || current.ptt_method === "dtr") && (
+                <Choice label="PTT port" value={current.ptt_port || "Same as CAT"} options={["Same as CAT", ...ports]} custom="Other…"
+                  placeholder="Serial device" onChange={(port) => edit({ ptt_port: port === "Same as CAT" ? "" : port })} />
+              )}
+            </>, (
+              <button type="button" onClick={() => void run({ type: "list_serial_ports" })}><Icon name="refresh" />Refresh ports</button>
+            ))}
+            {(current.ptt_method === "rts" || current.ptt_method === "dtr") && (
+              <p className="hint">
+                Opening a serial port can pulse RTS and DTR for an instant, which this app cannot prevent: connect the
+                radio with power turned down or into a dummy load. The line is used only while radio transmit is unlocked,
+                so connect again after unlocking.
+              </p>
+            )}
+            {current.ptt_method === "vox" && (
+              <p className="hint">
+                With VOX any sound sent to the radio's audio device keys it, including other programs' sounds. Set the
+                VOX delay under 3 seconds.
+              </p>
+            )}
+            <div className="actions">
+              <button disabled={!current.rig_address || !current.rig_model} onClick={() => void run({ type: "connect_rig", model: current.rig_model, address: current.rig_address, baud: current.rig_baud || 9600, ptt_method: current.ptt_method || "cat", ptt_port: current.ptt_port })}>
+                <Icon name="link" />Connect
+              </button>
+              <button disabled={!snap?.rig} onClick={() => void run({ type: "disconnect_rig" })}><Icon name="unlink" />Disconnect</button>
+              <span className={`pill ${connected ? "good" : ""}`}>
+                {!snap?.rig ? `Not connected${ports.length ? "" : "; no serial ports found"}` :
+                  connected ? `${((snap.rig.dial_hz ?? 0) / 1e6).toFixed(6)} MHz ${snap.rig.mode ?? ""}; PTT ${snap.rig.ptt === null ? "not reported" : snap.rig.ptt ? "ON" : "off"}` :
+                    snap.rig.error}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {tab === "audio" && (<>
+          <div className="card">
+            <h2><Icon name="radio" size={20} />Radio audio</h2>
+            <p className="hint">The audio interface or USB sound card connected to the radio.</p>
+            <div className="fields">
+              {device("From the radio (receive)", audio.input, inputs, "None", (v) => {
+                choose("input", v);
+                void run(v ? { type: "start_live", device_id: v } : { type: "close_source" });
+              })}
+              {desktop && device("To the radio (transmit)", audio.radioOutput, outputs, "None", (v) => {
+                choose("radioOutput", v);
+                void run({ type: "set_radio_output", output_id: v || null, level: Number(audio.radioLevel) / 100 });
+              })}
+              {desktop && (
+                <label>
+                  Transmit level %
+                  <input type="number" min={1} max={100} value={audio.radioLevel} onChange={(e) => {
+                    choose("radioLevel", e.target.value);
+                    const level = Number(e.target.value) / 100;
+                    if (audio.radioOutput && level >= 0.01 && level <= 1) void run({ type: "set_radio_output", output_id: audio.radioOutput, level });
+                  }} />
+                </label>
+              )}
+            </div>
+            <p className="hint">With a radio connected and its audio chosen here, talk and send transmit on it. For a first test use a dummy load and low power.</p>
+          </div>
+          <div className="card">
+            <h2><Icon name="headset" size={20} />Your audio</h2>
+            <p className="hint">What you talk into and listen on, for voice.</p>
+            <div className="fields">
+              {device("Your microphone", audio.mic, inputs, "None", (v) => choose("mic", v))}
+              {device("Your headset (listen)", audio.headset, outputs, "Off", (v) => {
+                choose("headset", v);
+                listen(v, audio.volume);
+              })}
+              <label>
+                Headset volume %
+                <input type="number" min={0} max={100} value={audio.volume} onChange={(e) => {
+                  choose("volume", e.target.value);
+                  if (audio.headset) listen(audio.headset, e.target.value);
+                }} />
+              </label>
+            </div>
+            <div className="actions">
+              <button onClick={() => {
+                void run({ type: "list_audio_inputs" });
+                void run({ type: "list_audio_outputs" });
+              }}><Icon name="refresh" />Refresh devices</button>
+              <span className="muted">Choices are saved as you make them.</span>
+            </div>
+          </div>
+        </>)}
+
+        {tab === "clock" && (
+          <div className="card">
+            <h2><Icon name="clock" size={20} />Clock</h2>
+            <p className="hint">FT8 and FT4 need an accurate clock. The app never changes it.</p>
+            {profileForm(
+              <Choice label="NTP server" value={ntp} fallback={DEFAULT_NTP} options={NTP_SERVERS} custom="Custom…"
+                placeholder="time.example.org" onChange={(ntp_server) => edit({ ntp_server })} />,
+            )}
+            <div className="actions">
+              <button onClick={() => void run({ type: "check_clock", server: ntp || DEFAULT_NTP })}>
+                <Icon name="refresh" />Check clock (contacts {ntp || DEFAULT_NTP})
+              </button>
+              <span className={`pill ${snap?.clock ? "good" : ""}`} role="status">
+                {snap?.clock_error ? `Failed: ${snap.clock_error}` : snap?.clock
+                  ? `Offset ${snap.clock.offset_s.toFixed(3)} s ± ${snap.clock.uncertainty_s.toFixed(3)} s`
+                  : "Not checked"}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {tab === "modes" && (
+          <div className="card">
+            <h2><Icon name="modes" size={20} />Modes</h2>
+            <p className="hint">Modes switched off are left out of the mode list.</p>
+            <ul className="modes">
+              {snap?.modules.map(({ manifest: m, enabled, fault }) => (
+                <li key={m.id}>
+                  <label>
+                    <input type="checkbox" checked={enabled}
+                      onChange={(e) => void run({ type: "set_module_enabled", id: m.id, enabled: e.target.checked })} />
+                    <strong>{m.name}</strong>
+                  </label>
+                  <span className="muted">{fault ? `Stopped: ${fault}` : m.description}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {tab === "alerts" && rules && (<>
+          <div className="card">
+            <h2><Icon name="bell" size={20} />Alerts</h2>
+            <p className="hint">Shows a notice when a callsign appears in what you receive.</p>
+            <div className="switches">
+              <label>Alerts on<input type="checkbox" checked={rules.enabled} onChange={(e) => saveRules({ ...rules, enabled: e.target.checked })} /></label>
+              <label>Alert on my callsign<input type="checkbox" checked={rules.my_call} onChange={(e) => saveRules({ ...rules, my_call: e.target.checked })} /></label>
+              <label>Seconds before repeating an alert<input type="number" min={10} value={rules.cooldown_s || 60}
+                onChange={(e) => saveRules({ ...rules, cooldown_s: Math.max(0, +e.target.value) })} /></label>
+            </div>
+          </div>
+          <div className="card">
+            <h2>Watched callsigns</h2>
+            <form className="row" onSubmit={(e) => {
+              e.preventDefault();
+              addCall();
+            }}>
+              <input aria-label="Callsign to watch" placeholder="Callsign" value={call} onChange={(e) => setCall(e.target.value)} />
+              <button type="submit" disabled={!call.trim()}><Icon name="plus" />Add</button>
+            </form>
+            <ul className="watch" aria-label="Watched callsigns">
+              {rules.watch.map((c) => (
+                <li key={c} className="chip">
+                  <span className="mono">{c}</span>
+                  <button title={`Delete ${c}`} aria-label={`Delete ${c}`}
+                    onClick={() => saveRules({ ...rules, watch: rules.watch.filter((w) => w !== c) })}>
+                    <Icon name="trash" />
+                  </button>
+                </li>
+              ))}
+              {rules.watch.length === 0 && <li className="muted">No callsigns yet.</li>}
+            </ul>
+          </div>
+        </>)}
+
+        {tab === "controls" && <ControlsSettings />}
+        {tab === "accessories" && <Accessories />}
+        {tab === "assistant" && <Assistant />}
+
+        {tab === "appearance" && (
+          <div className="card">
+            <h2><Icon name="palette" size={20} />Appearance</h2>
+            <p className="hint">Night keeps your eyes adapted; Field reads in sunlight.</p>
+            <div className="swatches" role="group" aria-label="Theme">
+              {THEMES.map((t) => (
+                <button key={t} aria-pressed={theme === t} onClick={() => setTheme(t)}>
+                  <span className="swatch" aria-hidden="true">
+                    {SWATCH[t].map((colour, i) => <span key={i} style={{ background: colour }} />)}
+                  </span>
+                  {t}
+                </button>
+              ))}
+            </div>
+            <div className="actions">
+              <button onClick={resetLayout}><Icon name="refresh" />Reset layout</button>
+            </div>
+          </div>
+        )}
+
+        {tab === "remote" && (
+          <div className="card">
+            <h2><Icon name="link" size={20} />Remote control</h2>
+            <p className="hint">Needed to arm when the service uses tokens. Lapses 30 s after this page goes quiet.</p>
+            <div className="actions">
+              <button onClick={() => void lease(true).then((h) => setStatus(`Transmit control: ${h}`)).catch((e) => setStatus(message(e)))}>
+                Take transmit control
+              </button>
+              <button onClick={() => void lease(false).then(() => setStatus("Released.")).catch((e) => setStatus(message(e)))}>
+                Release
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

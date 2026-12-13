@@ -1,0 +1,24 @@
+# Progress
+
+Last session: 2026-12-13. Git initialised, **nothing committed**. Blockers: [BLOCKERS.md](BLOCKERS.md).
+Modes: [MODES.md](MODES.md).
+
+## Done and checked (macOS 26, Apple Silicon)
+- Round 1: all modes in MODES.md, station services, SDR/IQ receive, Winlink over telnet, pictures, digital
+  voice, longer transmit for fixed-length modes.
+- Round 2: JS8 automation, APRS ack, contest operating, ARDOP ARQ, repeater/DCS and PTT choices, click-to-tune,
+  shortcuts/MIDI/hand key, fast STOP, IQ recording, bookmarks, time machine, confirmations, attachments,
+  band monitor. On-air contacts are logged to the live log.
+- Round 3: SCAMP and measurement modes, THOR/FSQ pictures, FSQ commands, JS8 relay, signal classifier,
+  sidetone, IQ playback, CoreMIDI, antennas/amplifier/battery, local assistant.
+- Transmit now works like a transceiver (no unlock file or arm step); one-press voice memories.
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (335 passed, 4 ignored), `node tools/ui-smoke.mjs`, release `ShackStack.app` builds and starts (window not inspected).
+
+## Next
+1. Operator: bench checklist, off-air checks of the modes, accounts for uploads and Winlink.
+2. Commit, push and run CI (Linux and Windows have never been built).
+3. Remaining unbuilt items in BLOCKERS.md; feature-ledger.md has not been updated for this work.
+
+## Key files
+crates/engine/src/{station,txops,tx,source,online,sdr,mail,voice}.rs, crates/domain/src/{module,protocol}.rs,
+modules/builtins/src/lib.rs, apps/desktop/src/App.tsx, apps/stationd/src/{main,access}.rs

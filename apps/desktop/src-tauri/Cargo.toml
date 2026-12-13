@@ -1,0 +1,17 @@
+[package]
+name = "shackstack-desktop"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+shackstack-engine.workspace = true
+shackstack-plugins.workspace = true
+shackstack-audio.workspace = true
+shackstack-builtins.workspace = true
+shackstack-domain.workspace = true

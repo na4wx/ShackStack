@@ -1,0 +1,51 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }} # Windows needs clang-cl (preinstalled on windows-latest)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev gfortran
+      - if: runner.os == 'macOS'
+        run: brew install gcc
+      - run: rustup component add rustfmt clippy
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: git diff --exit-code packages/contracts
+      - run: node tools/check-contrast.mjs
+      - run: pnpm --filter @shackstack/desktop build
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - if: runner.os == 'Linux'
+        run: >
+          sudo apt-get update && sudo apt-get install -y libasound2-dev libwebkit2gtk-4.1-dev
+          build-essential libssl-dev librsvg2-dev libayatana-appindicator3-dev gfortran
+      - if: runner.os == 'macOS'
+        run: brew install gcc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      # Unsigned installers; nothing is published.
+      - run: pnpm --filter @shackstack/desktop tauri build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.os }}
+          path: target/release/bundle

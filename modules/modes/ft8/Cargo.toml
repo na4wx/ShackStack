@@ -1,0 +1,16 @@
+[package]
+name = "shackstack-mode-ft8"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+shackstack-domain.workspace = true
+rustfft = "6"
+
+[dev-dependencies]
+shackstack-dsp.workspace = true
+
+[build-dependencies]
+cc = "1"

@@ -1,0 +1,9 @@
+{
+  "id": "example.plugin.peak",
+  "name": "Peak watch (sample plugin)",
+  "version": "0.1.0",
+  "host_api": "^0.1",
+  "license": "CC0-1.0",
+  "description": "Prints a line when the audio peak rises above -12 dBFS.",
+  "entry": "peak.wat"
+}

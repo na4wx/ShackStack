@@ -1,0 +1,62 @@
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import type { Command } from "../../../packages/contracts/generated/Command";
+import type { Reply } from "../../../packages/contracts/generated/Reply";
+import type { StationError } from "../../../packages/contracts/generated/StationError";
+
+export const desktop = isTauri();
+
+/** Set after sign-in when the service requires tokens; kept for this tab only. */
+function headers(): Record<string, string> {
+  const token = sessionStorage.getItem("shackstackToken");
+  return {
+    "content-type": "application/json",
+    "x-shackstack-client": "web",
+    // Lets the service reject a request that is delivered twice.
+    "x-shackstack-request-id": crypto.randomUUID(),
+    ...(token ? { authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+export async function lease(take: boolean): Promise<string | null> {
+  const res = await fetch("/api/lease", { method: "POST", headers: headers(), body: JSON.stringify(take) });
+  if (!res.ok) throw await res.json();
+  return res.json();
+}
+
+export async function send(command: Command): Promise<Reply> {
+  if (desktop) return invoke<Reply>("command", { command });
+  const res = await fetch("/api/command", { method: "POST", headers: headers(), body: JSON.stringify(command) });
+  if (res.ok) return res.json();
+  if (res.status === 401) {
+    const token = window.prompt("Access token for this station:");
+    if (token) sessionStorage.setItem("shackstackToken", token.trim());
+  }
+  const error: StationError = await res
+    .json()
+    .catch(() => ({ code: "unreachable", message: "Station service is not reachable." }));
+  throw error;
+}
+
+export interface SpectrumFrame {
+  generation: number;
+  bins: number;
+  first: number;
+  rows: Float32Array[];
+}
+
+export async function spectrum(from: number): Promise<SpectrumFrame> {
+  let data: ArrayBuffer;
+  if (desktop) {
+    data = await invoke<ArrayBuffer>("spectrum", { from });
+  } else {
+    const res = await fetch(`/api/spectrum?from=${from}`, { headers: headers() });
+    if (!res.ok) throw new Error("spectrum unavailable");
+    data = await res.arrayBuffer();
+  }
+  const [generation, bins, count, first] = new Uint32Array(data, 0, 4);
+  const rows = Array.from({ length: count }, (_, i) => new Float32Array(data, 16 + i * bins * 4, bins));
+  return { generation, bins, first, rows };
+}
+
+export const message = (e: unknown) =>
+  typeof e === "object" && e && "message" in e ? String((e as { message: unknown }).message) : String(e);

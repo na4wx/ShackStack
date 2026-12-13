@@ -1,0 +1,65 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "modules/builtins", "modules/modes/*", "apps/stationd", "apps/desktop/src-tauri"]
+default-members = ["crates/*", "modules/builtins", "modules/modes/*", "apps/stationd"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+semver = "1"
+ts-rs = { version = "11", features = ["serde-compat", "no-serde-warnings"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+shackstack-domain = { path = "crates/domain" }
+shackstack-dsp = { path = "crates/dsp" }
+shackstack-storage = { path = "crates/storage" }
+shackstack-plugins = { path = "crates/plugins" }
+shackstack-orbit = { path = "crates/orbit" }
+shackstack-rig = { path = "crates/rig" }
+shackstack-services = { path = "crates/services" }
+shackstack-sdr = { path = "crates/sdr" }
+shackstack-mode-sstv = { path = "modules/modes/sstv" }
+shackstack-mode-js8 = { path = "modules/modes/js8" }
+shackstack-mode-ardop = { path = "modules/modes/ardop" }
+shackstack-winlink = { path = "crates/winlink" }
+shackstack-mode-digital-voice = { path = "modules/modes/digital-voice" }
+shackstack-engine = { path = "crates/engine" }
+shackstack-audio = { path = "crates/audio" }
+shackstack-builtins = { path = "modules/builtins" }
+shackstack-mode-cw = { path = "modules/modes/cw" }
+shackstack-mode-fldigi = { path = "modules/modes/fldigi" }
+shackstack-mode-ft8 = { path = "modules/modes/ft8" }
+shackstack-mode-packet = { path = "modules/modes/packet" }
+shackstack-mode-voice = { path = "modules/modes/voice" }
+shackstack-mode-wsjtx = { path = "modules/modes/wsjtx" }
+shackstack-mode-keyboard = { path = "modules/modes/keyboard" }
+shackstack-mode-signal-inspector = { path = "modules/modes/signal-inspector" }
+shackstack-mode-example-level = { path = "modules/modes/example-level" }
+
+# The decoder has a real-time deadline, so it is optimised in debug builds too.
+[profile.dev.package.shackstack-mode-ft8]
+opt-level = 3
+
+[profile.dev.package.shackstack-mode-fldigi]
+opt-level = 3
+
+[profile.dev.package.shackstack-sdr]
+opt-level = 3
+
+[profile.dev.package.shackstack-mode-sstv]
+opt-level = 3
+
+[profile.dev.package.shackstack-mode-js8]
+opt-level = 3
+
+[profile.dev.package.shackstack-mode-digital-voice]
+opt-level = 3
+
+[profile.dev.package.shackstack-mode-ardop]
+opt-level = 3

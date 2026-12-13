@@ -1,0 +1,13 @@
+{
+  "name": "shackstack",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "bootstrap": "corepack pnpm install --frozen-lockfile && cargo fetch --locked",
+    "fixtures": "python3 tools/generate_fixtures.py",
+    "dev": "corepack pnpm --filter @shackstack/desktop tauri dev",
+    "dev:web": "node tools/dev-web.mjs",
+    "check": "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && corepack pnpm --filter @shackstack/desktop build"
+  }
+}

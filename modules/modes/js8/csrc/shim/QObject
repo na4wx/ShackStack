@@ -1,0 +1,7 @@
+// The little of Qt that JS8.hpp declares; the Qt parts of JS8.cpp are not built.
+#pragma once
+#define Q_NAMESPACE
+#define Q_OBJECT
+#define signals public
+#define slots
+class QObject {};

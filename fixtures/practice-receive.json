@@ -1,0 +1,28 @@
+{
+  "name": "Practice receive fixture",
+  "provenance": "Synthetic; tools/generate_fixtures.py, seed 1. CC0.",
+  "sample_rate": 12000,
+  "utc_origin": "2026-01-01T12:00:00Z",
+  "dial_hz": 14050000,
+  "radio_mode": "USB",
+  "truth": {
+    "tones": [
+      {
+        "start_s": 0,
+        "end_s": 3,
+        "hz": 700
+      },
+      {
+        "start_s": 4,
+        "end_s": 7,
+        "hz": 1500
+      }
+    ],
+    "cw": {
+      "start_s": 8.0,
+      "hz": 700,
+      "wpm": 20,
+      "text": "CQ CQ DE N0CALL N0CALL K"
+    }
+  }
+}

@@ -1,0 +1,396 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { AudioDevice } from "../../../packages/contracts/generated/AudioDevice";
+import type { Command } from "../../../packages/contracts/generated/Command";
+import type { OutputEvent } from "../../../packages/contracts/generated/OutputEvent";
+import type { Snapshot } from "../../../packages/contracts/generated/Snapshot";
+import { desktop, message, send } from "./api";
+import { BRAND } from "./brand";
+import Icon from "./icons";
+import Logbook from "./Logbook";
+import MapView from "./MapView";
+import Network from "./Network";
+import { AntennaPicker } from "./Accessories";
+import { SdrOpen, SdrPanel } from "./SdrBar";
+import Messages from "./Messages";
+import Operating from "./Operating";
+import Recorder from "./Recorder";
+import { ContactForm, ModulePanel, readDraft, useDraft } from "./panels";
+import Settings, { type SettingsTab } from "./Settings";
+import Spectrum from "./Spectrum";
+import { PREF, pref, setPref } from "./prefs";
+import { stopTx, typing, useControl, useMidi } from "./controls";
+import TuneBar from "./TuneBar";
+import Transmit, { type TxSettings } from "./Transmit";
+
+type View = "operate" | "map" | "logbook" | "messages" | "network" | "settings";
+
+function useStation() {
+  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [events, setEvents] = useState<OutputEvent[]>([]);
+  const [error, setError] = useState("");
+  const [online, setOnline] = useState(true);
+  const cursor = useRef({ generation: 0, seq: 0 });
+  const modules = useRef<{ rev: number; list: Snapshot["modules"] }>({ rev: 0, list: [] });
+
+  useEffect(() => {
+    let stopped = false;
+    const poll = async () => {
+      try {
+        const reply = await send({ type: "snapshot", after: cursor.current.seq, modules_rev: modules.current.rev });
+        if (stopped) return;
+        if (reply.type === "snapshot") {
+          const s = reply.data;
+          // The list is only sent when it has changed.
+          if (s.modules.length) modules.current = { rev: s.modules_rev, list: s.modules };
+          else s.modules = modules.current.list;
+          const changed = s.generation !== cursor.current.generation;
+          cursor.current = { generation: s.generation, seq: s.events.at(-1)?.seq ?? cursor.current.seq };
+          if (changed) setEvents(s.events);
+          else if (s.events.length) setEvents((old) => [...old, ...s.events].slice(-2000));
+          setSnap(s);
+          setOnline(true);
+        }
+      } catch {
+        setOnline(false);
+      }
+      if (!stopped) setTimeout(poll, 100);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+    };
+  }, []);
+
+  const run = useCallback((command: Command) => {
+    setError("");
+    return send(command).catch((e) => setError(message(e)));
+  }, []);
+  return { snap, events, error, online, run };
+}
+
+function Clock({ snap }: { snap: Snapshot | null }) {
+  const [now, setNow] = useState(new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 500);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <span className="clock mono" title="System clock, never adjusted by this app. Check it under Settings.">
+      {now.toISOString().slice(11, 19)} UTC{" "}
+      {snap?.clock ? (
+        <small className={Math.abs(snap.clock.offset_s) > 0.5 ? "warn" : ""}>
+          off {snap.clock.offset_s >= 0 ? "-" : "+"}
+          {Math.abs(snap.clock.offset_s).toFixed(2)} s
+        </small>
+      ) : (
+        <small>unverified</small>
+      )}
+    </span>
+  );
+}
+
+async function toggleFullscreen() {
+  if (desktop) {
+    const w = getCurrentWindow();
+    await w.setFullscreen(!(await w.isFullscreen()));
+  } else if (document.fullscreenElement) {
+    await document.exitFullscreen();
+  } else {
+    await document.documentElement.requestFullscreen();
+  }
+}
+
+/** Shown in place of the playback controls while nothing is being received. */
+function SourceBar({ snap, run }: { snap: Snapshot; run: (c: Command) => Promise<unknown> }) {
+  const [inputs, setInputs] = useState<AudioDevice[]>([]);
+  const [path, setPath] = useState("");
+  const [status, setStatus] = useState("");
+  const list = () =>
+    send({ type: "list_audio_inputs" })
+      .then((r) => r.type === "audio_inputs" && setInputs(r.data))
+      .catch((e) => setStatus(message(e)));
+  useEffect(() => void list(), []);
+  return (
+    <div className="transport">
+      <select aria-label="Listen to" value="" onPointerDown={() => void list()} onChange={(e) => {
+        localStorage.setItem(PREF.input, e.target.value);
+        void run({ type: "start_live", device_id: e.target.value });
+      }}>
+        <option value="">Listen to…</option>
+        {inputs.map((d) => <option key={d.id} value={d.id}>{d.name}{d.ambiguous && ` (${d.id})`}</option>)}
+      </select>
+      <select aria-label="Recording" value="" onChange={(e) => void run({ type: "load_recording", id: e.target.value })}>
+        <option value="">Play a recording…</option>
+        {snap.recordings.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+      </select>
+      <form className="row" onSubmit={(e) => {
+        e.preventDefault();
+        if (path.trim()) void run({ type: "open_file", path: path.trim() });
+      }}>
+        <input aria-label="WAV file path" placeholder="Path to a WAV file" value={path} onChange={(e) => setPath(e.target.value)} />
+        <button type="submit" disabled={!path.trim()}><Icon name="upload" />Open</button>
+      </form>
+      <SdrOpen run={run} />
+      <span className="warn" role="status">{status}</span>
+    </div>
+  );
+}
+
+const time = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+
+export default function App() {
+  const { snap, events, error, online, run } = useStation();
+  const [view, setView] = useState<View>("operate");
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("station");
+  const [contact, setContact] = useDraft("logbook.entry");
+  const [tab, setTab] = useState<"activity" | "contact">("activity");
+  const [collapsed, setCollapsed] = useState(false);
+  const [height, setHeight] = useState(() => Number(localStorage.getItem("spectrumHeight")) || 36);
+  const [theme, setTheme] = useState(() => localStorage.getItem("theme") ?? "midnight");
+  const [saved, setSaved] = useState("");
+  const [txSettings, setTxSettings] = useState<TxSettings>({ dialMhz: "14.074", audioHz: 1500, parity: 0 });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("theme", theme);
+  }, [theme]);
+  useEffect(() => localStorage.setItem("spectrumHeight", String(height)), [height]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "." && (e.ctrlKey || e.metaKey)) void stopTx().catch(() => {});
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [run]);
+
+  const source = snap?.source ?? null;
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!snap || resumed.current) return;
+    resumed.current = true;
+    // Saved before the app was renamed from Relay.
+    const mode = localStorage.getItem(PREF.mode)?.replace(/^relay\./, "shackstack.");
+    const known = snap.modules.some((m) => m.enabled && m.manifest.id === mode);
+    if (mode && known && mode !== snap.active_module) void run({ type: "select_module", id: mode });
+    const last = localStorage.getItem(PREF.input);
+    if (desktop && last && !snap.source) void run({ type: "start_live", device_id: last });
+    const radio = pref(PREF.radioOutput);
+    if (desktop && radio) void run({ type: "set_radio_output", output_id: radio, level: Number(pref(PREF.radioLevel, "10")) / 100 });
+    const headset = pref(PREF.headset);
+    if (desktop && headset) void run({ type: "set_monitor", output_id: headset, volume: Number(pref(PREF.volume, "50")) / 100 });
+  }, [snap, run]);
+  const chooseMode = (c: Command) => {
+    if (c.type === "select_module") localStorage.setItem(PREF.mode, c.id);
+    void run(c);
+  };
+  const origin = source?.utc_origin ? Date.parse(source.utc_origin) : null;
+  const replayUtc = origin === null || !snap ? null : new Date(origin + snap.position_s * 1000).toISOString();
+  const active = snap?.modules.find((m) => m.manifest.id === snap.active_module);
+  const manualHz = Math.round(Number(txSettings.dialMhz) * 1e6) || 0;
+  const dial = source && !source.live ? (source.dial_hz ?? 0) : snap?.rig?.connected ? (snap.rig.dial_hz ?? 0) : manualHz;
+  const openSettings = (t: SettingsTab) => {
+    setSettingsTab(t);
+    setView("settings");
+  };
+  const theirs = readDraft(contact).call ?? "";
+  const setTheirs = (call: string) => setContact(JSON.stringify({ ...readDraft(contact), call }));
+
+  const stepMode = (by: number) => {
+    if (!snap || snap.tx.state === "scheduled" || snap.tx.state === "transmitting") return;
+    const list = snap.modules.filter((m) => m.enabled).map((m) => m.manifest.id);
+    const at = list.indexOf(snap.active_module ?? "");
+    const next = list[(at + by + list.length) % list.length];
+    if (next) chooseMode({ type: "select_module", id: next });
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || typing(e.target) || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+      e.preventDefault();
+      stepMode(e.key === "ArrowUp" ? -1 : 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  useMidi();
+  const muted = useRef(false);
+  const listen = (volume: number) => {
+    const headset = pref(PREF.headset);
+    if (headset) void run({ type: "set_monitor", output_id: headset, volume: volume / 100 });
+  };
+  useControl(({ action, amount }) => {
+    if (action === "next_mode") stepMode(1);
+    if (action === "previous_mode") stepMode(-1);
+    if (action === "volume") {
+      muted.current = false;
+      setPref(PREF.volume, String(amount));
+      listen(amount);
+    }
+    if (action === "mute") {
+      muted.current = !muted.current;
+      listen(muted.current ? 0 : Number(pref(PREF.volume, "50")));
+    }
+    if (action === "tune" && amount && (!source || source.live)) {
+      const hz = dial + amount * Number(pref(PREF.step, "1000"));
+      if (snap?.rig?.connected) void run({ type: "tune_radio", dial_hz: hz, mode: null });
+      else if (hz > 0) setTxSettings((t) => ({ ...t, dialMhz: (hz / 1e6).toFixed(6) }));
+    }
+  });
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <span className="brand">
+          <svg width="22" height="14" viewBox="0 0 22 14" aria-hidden="true">
+            <path d="M1 7h3l2-5 3 10 3-12 3 12 2-5h4" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          </svg>
+          {BRAND}
+        </span>
+        <nav aria-label="Workspaces">
+          {(["operate", "map", "logbook", "messages", "network", "settings"] as View[]).map((v) => (
+            <button key={v} aria-current={view === v ? "page" : undefined} onClick={() => setView(v)}>
+              <Icon name={v} />{v[0].toUpperCase() + v.slice(1)}
+            </button>
+          ))}
+        </nav>
+        <span className="source">
+          {source && (source.live ? <strong className="live">● LIVE</strong> : <strong className="replay">⟲ REPLAY</strong>)}
+          <span className="source-name">{source?.name ?? "No source"}</span>
+        </span>
+        <span className="identity">{snap?.profile.callsign || "Callsign not set"}</span>
+        <Clock snap={snap} />
+        <button className="full" title="Full screen" aria-label="Full screen" onClick={() => void toggleFullscreen()}>
+          <Icon name="fullscreen" /><span className="text">Full screen</span>
+        </button>
+        <button className="stop" title="Ctrl/Cmd + ." onClick={() => void stopTx().catch(() => {})}>
+          <Icon name="stop" />STOP TX
+        </button>
+      </header>
+
+      {view === "operate" && (
+        <TuneBar snap={snap} manualHz={manualHz} chooseMode={(id) => chooseMode({ type: "select_module", id })}
+          setManualHz={(hz) => setTxSettings((t) => ({ ...t, dialMhz: (hz / 1e6).toFixed(6) }))}
+          connectRadio={() => openSettings("radio")} />
+      )}
+
+      <main>
+        {view === "map" && <MapView startPractice={!source || !source.live} theme={theme} />}
+        {view === "messages" && <Messages snap={snap} />}
+        {view === "logbook" && <Logbook startPractice={!source || !source.live} notice={snap?.notice ?? null} />}
+        {view === "network" && <Network snap={snap} tune={(hz) => {
+          if (snap?.rig?.connected) void run({ type: "tune_radio", dial_hz: hz, mode: null });
+          else setTxSettings((t) => ({ ...t, dialMhz: (hz / 1e6).toFixed(6) }));
+        }} />}
+        {view === "settings" && (
+          <Settings snap={snap} tab={settingsTab} setTab={setSettingsTab} theme={theme} setTheme={setTheme} resetLayout={() => {
+            setHeight(36);
+            setCollapsed(false);
+          }} />
+        )}
+        {view === "operate" && snap && (
+          <>
+            {!source ? <SourceBar snap={snap} run={run} /> : (
+            <div className="transport">
+              {source.live ? (
+                <>
+                  <strong className="live">● LIVE RX</strong>
+                  <button onClick={() => void send({ type: "save_recording", seconds: 60 })
+                    .then((r) => r.type === "saved" && setSaved(r.data.path))
+                    .catch((e) => setSaved(message(e)))}>
+                    <Icon name="save" />Save last 60 s
+                  </button>
+                  <span className="saved muted">{saved}</span>
+                </>
+              ) : (
+                <>
+                  <button className="primary" onClick={() => void run({ type: snap.playing ? "pause" : "play" })}>
+                    <Icon name={snap.playing ? "pause" : "play"} />{snap.playing ? "Pause" : "Play"}
+                  </button>
+                  <input type="range" aria-label="Timeline" min={0} max={source.duration_s} step={0.1} value={snap.position_s}
+                    onChange={(e) => void run({ type: "seek", seconds: +e.target.value })} />
+                </>
+              )}
+              <span className="mono">{source.live ? time(snap.position_s) : `${time(snap.position_s)} / ${time(source.duration_s)}`}</span>
+              <span className="mono utc">{replayUtc ? `${replayUtc.slice(0, 19).replace("T", " ")}Z` : "UTC unknown"}</span>
+              <span className="mono rate">{source.sample_rate / 1000} kHz</span>
+              <button onClick={() => setCollapsed(!collapsed)}><Icon name="eye" />{collapsed ? "Show spectrum" : "Hide spectrum"}</button>
+              <button onClick={() => {
+                setSaved("");
+                void run({ type: "close_source" });
+              }}><Icon name="close" />Close</button>
+            </div>
+            )}
+            <AntennaPicker />
+            <SdrPanel />
+            <Recorder />
+            {source && !collapsed && (
+              <>
+                <div className="spectrum-wrap" style={{ flexBasis: `${height}%` }}>
+                  <Spectrum theme={theme} sampleRate={source.sample_rate} selectedHz={snap.analysis_hz}
+                    busy={snap.tx.state === "scheduled" || snap.tx.state === "transmitting"}
+                    onTune={source.live && snap.rig?.connected
+                      ? (hz) => void run({ type: "tune_audio", hz, generation: snap.generation }) : null}
+                    onSelect={(hz) => void run({ type: "select_audio_frequency", hz, generation: snap.generation })} />
+                </div>
+                <div className="divider" role="separator" aria-orientation="horizontal" aria-label="Resize spectrum" tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowUp") setHeight((h) => Math.max(20, h - 4));
+                    if (e.key === "ArrowDown") setHeight((h) => Math.min(65, h + 4));
+                  }}
+                  onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+                  onPointerMove={(e) => {
+                    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                    const box = e.currentTarget.parentElement!.getBoundingClientRect();
+                    setHeight(Math.min(65, Math.max(20, ((e.clientY - box.top - 40) / box.height) * 100)));
+                  }} />
+              </>
+            )}
+            <div className={`workspace show-${tab}`}>
+              <div className="tabs" role="tablist">
+                {(["activity", "contact"] as const).map((t) => (
+                  <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
+                    {t === "activity" ? "Activity" : "Log contact"}
+                  </button>
+                ))}
+              </div>
+              <div className="activity">
+                <ModulePanel snap={snap} events={events} onCall={setTheirs}
+                  onSelect={(hz) => void run({ type: "select_audio_frequency", hz: Math.round(hz), generation: snap.generation })}
+                  onAnswer={snap.radio_ready || snap.tx.state === "armed" || snap.tx.state === "scheduled" ? (call, utc) => {
+                    // Answer in the slot opposite to the one the call was heard in.
+                    const seconds = utc ? +utc.slice(2, 4) * 60 + +utc.slice(4) : 0;
+                    const period = active?.manifest.period_s ?? 15;
+                    const parity = 1 - (Math.floor(seconds / period) % 2);
+                    setTheirs(call);
+                    void run({ type: "start_exchange", partner: call, audio_hz: txSettings.audioHz, parity, generation: snap.generation });
+                  } : undefined} />
+                {active?.manifest.capabilities.some((c) => ["transmit", "image_send", "digital_voice"].includes(c)) && (
+                  <Transmit snap={snap} settings={txSettings} change={setTxSettings} run={run}
+                    theirs={theirs} setTheirs={setTheirs} setUpAudio={() => openSettings("audio")} />
+                )}
+                {active?.manifest.capabilities.includes("transmit") && <Operating snap={snap} audioHz={txSettings.audioHz} />}
+              </div>
+              <ContactForm snap={snap} replayUtc={replayUtc} dialHz={dial} draft={contact} setDraft={setContact} />
+            </div>
+          </>
+        )}
+      </main>
+
+      <footer className="statusbar" role="status">
+        <strong>
+          {!source ? "IDLE" : source.live ? (source.fault ? "✖ INPUT LOST" : "● RX live") : snap?.playing ? "⟲ REPLAY · playing" : "⟲ REPLAY · paused"}
+        </strong>
+        {source?.fault && <span className="warn">⚠ {source.fault}</span>}
+        {!!source?.dropped_samples && <span className="warn">{source.dropped_samples} samples lost</span>}
+        <span>TX {!snap ? "unknown" : snap.tx.state === "scheduled" || snap.tx.state === "transmitting" || snap.tx.state === "fault"
+          ? `${snap.tx.state}: ${snap.tx.detail}` : snap.radio_ready ? "ready" : `off: ${snap.tx.detail}`}</span>
+        {source && source.clipped_samples > 0 && <span className="warn">{source.clipped_samples} clipped samples</span>}
+        {!!snap?.dropped_outputs && <span>{snap.dropped_outputs} late results discarded</span>}
+        {!!snap?.alerts.length && <span className="alert" title={snap.alerts.join("\n")}>🔔 {snap.alerts[snap.alerts.length - 1]}</span>}
+        {error && <span className="warn">⚠ {error}</span>}
+        {!online && <span className="warn">⚠ Station service unreachable — state shown may be stale</span>}
+      </footer>
+
+    </div>
+  );
+}
