@@ -8,4 +8,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#ifdef _MSC_VER
+#include <ctime>
+// POSIX's thread-safe gmtime, which Microsoft spells the other way round.
+inline struct tm *gmtime_r(const time_t *when, struct tm *out) { return gmtime_s(out, when) == 0 ? out : nullptr; }
+inline struct tm *localtime_r(const time_t *when, struct tm *out) { return localtime_s(out, when) == 0 ? out : nullptr; }
+#endif
 #endif
