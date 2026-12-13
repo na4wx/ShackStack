@@ -414,7 +414,7 @@ impl ModeProvider for FldigiProvider {
                 let width: u32 = if mode.id == "wefax576" { 1809 } else { 904 };
                 let tall = u64::from(width) * u64::from(picture.height) / u64::from(picture.width);
                 let mut fax = fit(picture, width, tall.clamp(1, u64::from(FAX_LINES)) as u32);
-                for p in fax.rgb.chunks_exact_mut(3) {
+                for p in fax.rgb.as_chunks_mut::<3>().0.iter_mut() {
                     let grey = (31 * u32::from(p[0]) + 61 * u32::from(p[1]) + 8 * u32::from(p[2])) / 100;
                     p.fill(grey as u8);
                 }

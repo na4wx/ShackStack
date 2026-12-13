@@ -203,7 +203,7 @@ impl Modulator {
         let mut used = 0;
         while self.pending.len() - used >= 2 * n {
             let mut payload = [0u8; 16];
-            for (half, bytes) in payload.chunks_exact_mut(8).enumerate() {
+            for (half, bytes) in payload.as_chunks_mut::<8>().0.iter_mut().enumerate() {
                 let from = used + half * n;
                 self.vocoder.encode(&mut self.pending[from..from + n], bytes);
             }
@@ -561,7 +561,7 @@ impl Receiver {
         match (kind >> 1) & 3 {
             // Two 20 ms frames of codec2 3200.
             2 => {
-                for bytes in data.chunks_exact(8) {
+                for bytes in data.as_chunks::<8>().0.iter() {
                     let mut pcm = vec![0i16; self.full_rate.samples];
                     self.full_rate.decode(bytes, &mut pcm);
                     self.speech.push(&pcm);

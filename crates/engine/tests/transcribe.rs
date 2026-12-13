@@ -49,7 +49,8 @@ fn speech_on_a_voice_mode_is_written_out() {
     )
     .unwrap();
     let mut audio = vec![0.0f32; 8_000];
-    audio.extend(raw.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0));
+    audio
+        .extend(raw.as_chunks::<2>().0.iter().map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0));
     audio.extend(vec![0.0; 12_000]);
     let wav = dir.join("speech.wav");
     shackstack_dsp::save_wav(&wav, &audio, 8_000).unwrap();

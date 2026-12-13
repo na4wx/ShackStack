@@ -27,6 +27,10 @@ fn main() {
             }
         }
     }
+    // Headers the sources assume are already included.
+    let forced =
+        if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") { "-FI" } else { "-include" };
+    build.flag(forced).flag("std_includes.h");
     // Match the deployment target Rust links for.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         build.flag_if_supported("-mmacosx-version-min=11.0");

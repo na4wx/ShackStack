@@ -13,8 +13,12 @@ const CALL: &str = "N0CALL";
 
 fn speech() -> Vec<f32> {
     let raw = include_bytes!("fixtures/hts1a.raw");
-    let once: Vec<f32> =
-        raw.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32_768.0).collect();
+    let once: Vec<f32> = raw
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32_768.0)
+        .collect();
     [once.clone(), once.clone(), once].concat()
 }
 
@@ -97,7 +101,8 @@ fn add_noise(signal: &mut [f32], rms: f32) {
 /// Best correlation, over delay, of the 20 ms loudness contours of what was said
 /// and what was decoded. The vocoder is parametric, so waveforms do not match.
 fn envelope_match(said: &[f32], heard: &[f32]) -> f32 {
-    let contour = |v: &[f32]| v.chunks_exact(160).map(|c| (rms(c) + 3e-3).ln()).collect::<Vec<f32>>();
+    let contour =
+        |v: &[f32]| v.as_chunks::<160>().0.iter().map(|c| (rms(c) + 3e-3).ln()).collect::<Vec<f32>>();
     let (a, b) = (contour(said), contour(heard));
     let mut best = -1.0f32;
     for lag in -40i64..=60 {

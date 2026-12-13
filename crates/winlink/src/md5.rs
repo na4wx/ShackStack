@@ -10,7 +10,7 @@ pub(crate) fn md5(data: &[u8]) -> [u8; 16] {
         message.push(0);
     }
     message.extend((data.len() as u64).wrapping_mul(8).to_le_bytes());
-    for block in message.chunks_exact(64) {
+    for block in message.as_chunks::<64>().0.iter() {
         let word = |i: usize| {
             u32::from_le_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]])
         };

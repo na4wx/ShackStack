@@ -23,6 +23,7 @@ fn main() {
     // The sources use variable-length arrays, which MSVC does not support.
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         build.compiler("clang-cl");
+        build.flag("-FIwindows_compat.h");
     }
     build.compile("shackstack_ft8");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {

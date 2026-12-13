@@ -201,7 +201,9 @@ fn analyse(audio: &[f64], center: f64) -> Option<(f64, f64)> {
     const SHORT_RATE: f64 = RATE as f64 / SHRINK as f64;
     let step = TAU * center / f64::from(RATE);
     let low: Vec<(f64, f64)> = audio
-        .chunks_exact(SHRINK)
+        .as_chunks::<SHRINK>()
+        .0
+        .iter()
         .enumerate()
         .map(|(n, block)| {
             block.iter().enumerate().fold((0.0, 0.0), |(re, im), (i, &x)| {

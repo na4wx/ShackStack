@@ -52,18 +52,20 @@ impl IqFormat {
     pub(crate) fn decode(self, raw: &[u8], out: &mut Vec<Complex32>) {
         let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
         match self {
-            IqFormat::Cu8 => out.extend(raw.chunks_exact(2).map(|b| {
+            IqFormat::Cu8 => out.extend(raw.as_chunks::<2>().0.iter().map(|b| {
                 Complex32::new((f32::from(b[0]) - 127.5) / 127.5, (f32::from(b[1]) - 127.5) / 127.5)
             })),
             IqFormat::Ci8 => out.extend(
-                raw.chunks_exact(2)
+                raw.as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|b| Complex32::new(f32::from(b[0] as i8) / 128.0, f32::from(b[1] as i8) / 128.0)),
             ),
-            IqFormat::Ci16 => out.extend(raw.chunks_exact(4).map(|b| {
+            IqFormat::Ci16 => out.extend(raw.as_chunks::<4>().0.iter().map(|b| {
                 let v = |i: usize| f32::from(i16::from_le_bytes([b[i], b[i + 1]])) / 32768.0;
                 Complex32::new(v(0), v(2))
             })),
-            IqFormat::Cf32 => out.extend(raw.chunks_exact(8).map(|b| {
+            IqFormat::Cf32 => out.extend(raw.as_chunks::<8>().0.iter().map(|b| {
                 let v = |i: usize| finite(f32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]));
                 Complex32::new(v(0), v(4))
             })),

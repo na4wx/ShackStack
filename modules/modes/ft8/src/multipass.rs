@@ -68,8 +68,8 @@ fn dot(audio: &[f32], cos: &[f32], sin: &[f32]) -> (f32, f32) {
     const LANES: usize = 8;
     let n = audio.len().min(cos.len()).min(sin.len());
     let (mut i, mut q) = ([0.0f32; LANES], [0.0f32; LANES]);
-    let chunks = audio[..n].chunks_exact(LANES).zip(cos[..n].chunks_exact(LANES));
-    for ((a, c), s) in chunks.zip(sin[..n].chunks_exact(LANES)) {
+    let chunks = audio[..n].as_chunks::<LANES>().0.iter().zip(cos[..n].as_chunks::<LANES>().0.iter());
+    for ((a, c), s) in chunks.zip(sin[..n].as_chunks::<LANES>().0.iter()) {
         for k in 0..LANES {
             i[k] += a[k] * c[k];
             q[k] += a[k] * s[k];

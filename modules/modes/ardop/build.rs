@@ -2,6 +2,9 @@ fn main() {
     let mut build = cc::Build::new();
     build.include("vendor/src").include("vendor/lib").file("csrc/host.c").opt_level(3).warnings(false);
     build.flag_if_supported("-fno-common");
+    // The sources declare functions with empty parentheses and then pass
+    // arguments, which newer compilers' default C standard rejects.
+    build.std("gnu11");
     for dir in ["vendor/src/common", "vendor/lib/rockliff"] {
         for file in std::fs::read_dir(dir).expect("vendored sources") {
             let path = file.expect("readable").path();

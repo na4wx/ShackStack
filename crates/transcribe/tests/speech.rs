@@ -9,7 +9,7 @@ fn speech_8k() -> Vec<f32> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../modules/modes/digital-voice/tests/fixtures/hts1a.raw");
     let bytes = std::fs::read(path).expect("sample");
-    bytes.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0).collect()
+    bytes.as_chunks::<2>().0.iter().map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0).collect()
 }
 
 fn upsample(x: &[f32]) -> Vec<f32> {
