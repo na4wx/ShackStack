@@ -205,6 +205,10 @@ fn main() {
             _ => link.args(["-static-libstdc++", "-lstdc++", "-Wl,--gc-sections"]),
         };
         run(&mut link);
+        // Windows' linker adds `.exe`; the crate embeds the programs by plain name.
+        if os == "windows" {
+            std::fs::rename(program.with_extension("exe"), &program).expect("the linked program");
+        }
         if os == "macos" {
             run(Command::new("strip").arg("-x").arg(&program));
         }
