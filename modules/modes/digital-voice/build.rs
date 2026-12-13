@@ -157,6 +157,11 @@ fn main() {
 fn library() -> cc::Build {
     let mut build = cc::Build::new();
     build.opt_level(3).warnings(false);
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        // Our <complex.h>, and complex arithmetic without calls into a runtime
+        // library Microsoft's linker does not have.
+        build.include("csrc/windows").flag("/clang:-fcx-limited-range");
+    }
     // Match the deployment target Rust links for.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         build.flag_if_supported("-mmacosx-version-min=11.0");

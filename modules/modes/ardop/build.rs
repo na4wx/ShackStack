@@ -15,7 +15,7 @@ fn main() {
     }
     // Stand-ins for the Unix headers Microsoft's compiler does not have.
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
-        build.include("csrc/windows");
+        build.include("csrc/windows").flag("-FIardop_compat.h");
     }
     // Match the deployment target Rust links for.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
