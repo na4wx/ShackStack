@@ -19,6 +19,8 @@ const MAX_ROWS: usize = 240;
 const ROW_RATE: f64 = 30.0;
 /// History rebuilt after a seek.
 const PREROLL_S: f64 = 8.0;
+/// Seconds between attempts to reopen a sound card that dropped out.
+const REOPEN_S: f64 = 2.0;
 const BLOCK_S: f64 = 0.02;
 /// (file stem under the fixtures directory, label)
 const RECORDINGS: &[(&str, &str)] = &[
@@ -564,8 +566,33 @@ impl Station {
         self.drain_outputs();
     }
 
+    /// A sound card that dropped out (a USB reset, say) is reopened by id, never swapped for another.
+    fn reopen_input(&mut self, now: f64) {
+        let Some(source) = self.source.as_mut().filter(|s| !s.playing) else { return };
+        let Some(live) = source.live.as_mut().filter(|l| l.retry_at.is_some_and(|at| now >= at)) else {
+            return;
+        };
+        live.retry_at = Some(now + REOPEN_S);
+        if self.sdr.is_some() || self.input_id.is_empty() {
+            return;
+        }
+        let Ok(capture) =
+            self.backend().and_then(|b| b.open(&self.input_id).map_err(|e| StationError::new("audio", e)))
+        else {
+            return;
+        };
+        let Some(source) = self.source.as_mut() else { return };
+        let Some(live) = source.live.as_mut() else { return };
+        (live.capture, live.dropped, live.retry_at) = (capture, 0, None);
+        source.info.fault = None;
+        source.info.dropped_samples = 0;
+        source.playing = true;
+        self.guarded(|session| session.gap());
+    }
+
     fn tick_live(&mut self) {
         let now = (self.clock)();
+        self.reopen_input(now);
         let Some(source) = self.source.as_mut() else { return };
         let Some(live) = source.live.as_mut() else { return };
         let replay = live.replay;
@@ -601,10 +628,13 @@ impl Station {
             // The end of a recording is not a gap: what is buffered is decoded.
             ended = replay;
             gap |= !replay;
+            if let Some(live) = source.live.as_mut().filter(|_| !replay) {
+                live.retry_at = Some(now + REOPEN_S);
+            }
             source.info.fault = Some(if replay {
                 error
             } else {
-                format!("Audio input lost: {error}. No other device was selected.")
+                format!("Audio input lost: {error}. Trying the same device again every {REOPEN_S} s.")
             });
         }
         if gap {

@@ -26,6 +26,8 @@ pub(crate) struct Live {
     pub time_offset: f64,
     /// An IQ recording paced like a receiver: never transmit or report from it.
     pub replay: bool,
+    /// When to next try reopening a sound card that dropped out; `None` while it works.
+    pub retry_at: Option<f64>,
 }
 
 pub(crate) struct Source {
@@ -103,7 +105,7 @@ impl Source {
             position: 0,
             playing: true,
             carry: 0.0,
-            live: Some(Live { capture, dropped: 0, time_offset: 0.0, replay: false }),
+            live: Some(Live { capture, dropped: 0, time_offset: 0.0, replay: false, retry_at: None }),
             path: None,
         }
     }

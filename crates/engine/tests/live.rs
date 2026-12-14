@@ -158,3 +158,23 @@ fn live_buffer_is_bounded_and_transmit_stays_unavailable() {
     let err = r.station.handle(Command::RequestTransmit { generation }).unwrap_err();
     assert_eq!(err.code, "tx_unavailable");
 }
+
+#[test]
+fn a_sound_card_that_drops_out_is_reopened_and_receive_resumes() {
+    let mut r = rig("reopen", NOON);
+    r.station.handle(Command::SelectModule { id: "shackstack.mode.ft8".into() }).unwrap();
+    r.station.handle(Command::StartLive { device_id: "fake:rig".into() }).unwrap();
+    r.play_in(&vec![0.0; 12_000]);
+
+    r.feed.lock().unwrap().error = Some("Device disconnected".into());
+    r.station.tick(0.1);
+    let snap = r.station.snapshot(0);
+    let fault = snap.source.unwrap().fault.unwrap();
+    assert!(!snap.playing && fault.contains("Device disconnected") && fault.contains("again"), "{fault}");
+
+    // The card comes back: the next try, two seconds on, picks the same device up.
+    r.feed.lock().unwrap().error = None;
+    r.play_in(&vec![0.0; 3 * 12_000]);
+    let snap = r.station.snapshot(0);
+    assert!(snap.playing && snap.source.unwrap().fault.is_none());
+}
