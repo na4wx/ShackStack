@@ -44,6 +44,10 @@
       "../../../fixtures/packet-1200.wav": "fixtures/packet-1200.wav",
       "../../../fixtures/packet-1200.json": "fixtures/packet-1200.json"
     },
-    "targets": "all"
+    "targets": "all",
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false
+    }
   }
 }
