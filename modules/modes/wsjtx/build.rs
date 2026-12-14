@@ -189,10 +189,10 @@ fn main() {
 
     // Older gfortran (before 13) has no such option and links it statically
     // along with libgfortran.
-    let quadmath_flag = Command::new(&fc)
-        .args(["-static-libquadmath", "-dumpversion"])
-        .output()
-        .is_ok_and(|o| o.status.success());
+    let quadmath_flag = Command::new(&fc).arg("-dumpversion").output().is_ok_and(|o| {
+        let version = String::from_utf8_lossy(&o.stdout);
+        version.trim().split('.').next().and_then(|major| major.parse::<u32>().ok()).is_some_and(|v| v >= 13)
+    });
     for (name, own) in PROGRAMS.iter().zip([jt9, wsprd, gen, msk]) {
         let program = out.join(name);
         let mut link = Command::new(&fc);
