@@ -2,6 +2,8 @@ name: ci
 on: [push, pull_request]
 jobs:
   core:
+    # A version tag points at a commit that main has already tested.
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     strategy:
       fail-fast: false
       matrix:
@@ -16,6 +18,8 @@ jobs:
       - if: runner.os == 'macOS'
         run: brew install gcc
       - run: rustup component add rustfmt clippy
+      # Keeps built dependencies between runs; this repository's own crates are rebuilt.
+      - uses: Swatinem/rust-cache@v2
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: cargo fmt --check
@@ -43,6 +47,7 @@ jobs:
           build-essential libssl-dev librsvg2-dev libayatana-appindicator3-dev gfortran
       - if: runner.os == 'macOS'
         run: brew install gcc
+      - uses: Swatinem/rust-cache@v2
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       # Unsigned installers; nothing is published.
@@ -73,16 +78,25 @@ jobs:
   # release. Nothing is public until someone presses Publish on GitHub.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [core, desktop]
+    needs: [desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - name: The tag must match the app's version
         run: |
           version=$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")
           test "$GITHUB_REF_NAME" = "v$version" || { echo "Tag $GITHUB_REF_NAME, app version $version"; exit 1; }
+      # Tags skip the tests, so require them to have passed on main. If they are
+      # still running, wait for them and then re-run this job.
+      - name: This commit must have passed on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --branch main --status success --json databaseId --jq length)
+          test "$passed" -gt 0 || { echo "No successful run on main for $GITHUB_SHA"; exit 1; }
       - uses: actions/download-artifact@v4
         with:
           path: installers
