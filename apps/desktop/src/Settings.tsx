@@ -106,7 +106,7 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, resetLayo
   };
   const current: Profile = form ?? (snap?.profile.name ? snap.profile : {
     name: "Home", callsign: "", grid: "", audio_device_id: "", rig_model: "", rig_address: "", rig_baud: 9600, ntp_server: DEFAULT_NTP,
-    ptt_method: "cat", ptt_port: "",
+    ptt_method: "cat", ptt_port: "", rts_high: false,
   });
   const ntp = current.ntp_server;
   const edit = (change: Partial<Profile>) => setForm({ ...current, ...change });
@@ -136,7 +136,8 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, resetLayo
     void run({ type: "list_audio_outputs" });
   }, []);
 
-  const field = (key: keyof Profile, label: string, placeholder = "") => (
+  type TextKey = "name" | "callsign" | "grid" | "ntp_server";
+  const field = (key: TextKey, label: string, placeholder = "") => (
     <label>
       {label}
       <input value={current[key]} placeholder={placeholder} onChange={(e) => setForm({ ...current, [key]: e.target.value })} />
@@ -249,6 +250,12 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, resetLayo
                   {BAUD.map((b) => <option key={b} value={b}>{b}</option>)}
                 </select>
               </label>
+              {current.ptt_method !== "rts" && !current.rig_address.startsWith("tcp://") && (
+                <label className="check">
+                  <input type="checkbox" checked={current.rts_high} onChange={(e) => edit({ rts_high: e.target.checked })} />
+                  Radio needs RTS high
+                </label>
+              )}
               <label>
                 Push to talk
                 <select value={current.ptt_method || "cat"} onChange={(e) => edit({ ptt_method: e.target.value })}>
@@ -265,11 +272,16 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, resetLayo
             </>, (
               <button type="button" onClick={() => void run({ type: "list_serial_ports" })}><Icon name="refresh" />Refresh ports</button>
             ))}
+            {current.ptt_method !== "rts" && !current.rig_address.startsWith("tcp://") && (
+              <p className="hint">
+                Turn on “Radio needs RTS high” if a Yaesu with CAT RTS enabled (the FT-991A, for one) does not answer.
+                Leave it off if anything keys your radio from RTS: it would transmit for as long as it is connected.
+              </p>
+            )}
             {(current.ptt_method === "rts" || current.ptt_method === "dtr") && (
               <p className="hint">
                 Opening a serial port can pulse RTS and DTR for an instant, which this app cannot prevent: connect the
-                radio with power turned down or into a dummy load. The line is used only while radio transmit is unlocked,
-                so connect again after unlocking.
+                radio with power turned down or into a dummy load.
               </p>
             )}
             {current.ptt_method === "vox" && (
@@ -279,7 +291,7 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, resetLayo
               </p>
             )}
             <div className="actions">
-              <button disabled={!current.rig_address || !current.rig_model} onClick={() => void run({ type: "connect_rig", model: current.rig_model, address: current.rig_address, baud: current.rig_baud || 9600, ptt_method: current.ptt_method || "cat", ptt_port: current.ptt_port })}>
+              <button disabled={!current.rig_address || !current.rig_model} onClick={() => void run({ type: "connect_rig", model: current.rig_model, address: current.rig_address, baud: current.rig_baud || 9600, ptt_method: current.ptt_method || "cat", ptt_port: current.ptt_port, rts_high: current.rts_high && current.ptt_method !== "rts" && !current.rig_address.startsWith("tcp://") })}>
                 <Icon name="link" />Connect
               </button>
               <button disabled={!snap?.rig} onClick={() => void run({ type: "disconnect_rig" })}><Icon name="unlink" />Disconnect</button>

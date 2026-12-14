@@ -32,7 +32,11 @@ ptt_method: string,
 /**
  * Serial port carrying the RTS or DTR line; empty for the CAT port.
  */
-ptt_port: string, } | { "type": "disconnect_rig" } | { "type": "list_radios" } | { "type": "list_serial_ports" } | { "type": "list_audio_outputs" } | { "type": "arm_radio_transmit", output_id: string, 
+ptt_port: string, 
+/**
+ * Hold RTS high on the CAT port, for a radio that answers only then.
+ */
+rts_high: boolean, } | { "type": "disconnect_rig" } | { "type": "list_radios" } | { "type": "list_serial_ports" } | { "type": "list_audio_outputs" } | { "type": "arm_radio_transmit", output_id: string, 
 /**
  * 0.01 to 1.0 of full scale.
  */

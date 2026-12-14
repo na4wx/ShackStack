@@ -148,6 +148,7 @@ fn connect(model: &str, address: String, ptt: &str) -> Command {
         baud: 9600,
         ptt_method: ptt.into(),
         ptt_port: String::new(),
+        rts_high: false,
     }
 }
 
@@ -464,7 +465,7 @@ impl shackstack_rig::ControlLine for FakeLine {
 fn rekey(b: &mut Bench, ptt: &str) -> Arc<Mutex<Vec<bool>>> {
     let changes = Arc::new(Mutex::new(Vec::new()));
     let (world, log) = (b.world.clone(), changes.clone());
-    b.station.set_rig_opener(Arc::new(move |address, baud, line, _flow| {
+    b.station.set_rig_opener(Arc::new(move |address, baud, line, _rts_high| {
         let port = shackstack_rig::open(address, baud)?;
         let line = line
             .map(|_| Box::new(FakeLine(world.clone(), log.clone())) as Box<dyn shackstack_rig::ControlLine>);
@@ -706,7 +707,7 @@ fn recalling_a_repeater_tunes_the_radio_and_keys_nothing() {
 
 /// A Yaesu that, like an FT-991A with CAT RTS set to enable, answers only while RTS is high.
 struct RtsGated {
-    flow: bool,
+    high: bool,
     command: Vec<u8>,
     reply: std::collections::VecDeque<u8>,
 }
@@ -724,7 +725,7 @@ impl Write for RtsGated {
         for &b in bytes {
             self.command.push(b);
             if b == b';' {
-                let reply: &[u8] = match (self.flow, self.command.as_slice()) {
+                let reply: &[u8] = match (self.high, self.command.as_slice()) {
                     (true, b"FA;") => b"FA014065600;",
                     (true, b"MD0;") => b"MD0C;",
                     _ => b"",
@@ -740,32 +741,43 @@ impl Write for RtsGated {
     }
 }
 
-/// Reconnects as a Yaesu behind [`RtsGated`]; returns the flow-control setting of each open.
-fn gated(b: &mut Bench, ptt: &str) -> Arc<Mutex<Vec<bool>>> {
+/// Reconnects as a Yaesu behind [`RtsGated`]; returns the RTS setting of each open.
+fn gated(b: &mut Bench, ptt: &str, rts_high: bool) -> (Arc<Mutex<Vec<bool>>>, bool) {
     let opens = Arc::new(Mutex::new(Vec::new()));
     let log = opens.clone();
-    b.station.set_rig_opener(Arc::new(move |_, _, _, flow| {
-        log.lock().unwrap().push(flow);
-        Ok((Box::new(RtsGated { flow, command: Vec::new(), reply: Default::default() }), None))
+    b.station.set_rig_opener(Arc::new(move |_, _, _, high| {
+        log.lock().unwrap().push(high);
+        Ok((Box::new(RtsGated { high, command: Vec::new(), reply: Default::default() }), None))
     }));
-    b.station.handle(connect("yaesu", "/dev/ttyUSB-sim".into(), ptt)).unwrap();
-    opens
+    let mut command = connect("yaesu", "/dev/ttyUSB-sim".into(), ptt);
+    if let Command::ConnectRig { rts_high: field, .. } = &mut command {
+        *field = rts_high;
+    }
+    let accepted = b.station.handle(command).is_ok();
+    (opens, accepted)
 }
 
 #[test]
-fn a_radio_silent_with_rts_low_is_tried_again_with_flow_control() {
-    let mut b = bench("flow");
-    let opens = gated(&mut b, "cat");
+fn a_radio_that_needs_rts_high_answers_when_the_operator_says_so() {
+    let mut b = bench("rts-high");
+    let (opens, _) = gated(&mut b, "cat", true);
     b.until("connected", |s, _| s.rig.as_ref().is_some_and(|r| r.connected && r.dial_hz == Some(14_065_600)));
-    assert_eq!(*opens.lock().unwrap(), [false, true]);
+    assert_eq!(*opens.lock().unwrap(), [true]);
 }
 
 #[test]
-fn a_radio_keyed_by_rts_is_never_given_flow_control() {
-    let mut b = bench("flow-rts");
-    let opens = gated(&mut b, "rts");
+fn a_silent_radio_is_never_given_rts_on_its_own() {
+    let mut b = bench("rts-low");
+    let (opens, _) = gated(&mut b, "cat", false);
     b.until("tried", |_, _| !opens.lock().unwrap().is_empty());
     std::thread::sleep(Duration::from_millis(1500));
-    assert_eq!(*opens.lock().unwrap(), [false], "RTS high would key the transmitter");
+    assert_eq!(*opens.lock().unwrap(), [false]);
     assert!(b.station.snapshot(0).rig.is_none_or(|r| !r.connected));
+}
+
+#[test]
+fn rts_is_not_held_high_when_it_keys_the_radio() {
+    let mut b = bench("rts-ptt");
+    let (opens, accepted) = gated(&mut b, "rts", true);
+    assert!(!accepted && opens.lock().unwrap().is_empty());
 }

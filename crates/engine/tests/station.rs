@@ -45,6 +45,7 @@ fn connect(address: &str) -> Command {
         baud: 9600,
         ptt_method: String::new(),
         ptt_port: String::new(),
+        rts_high: false,
     }
 }
 

@@ -215,7 +215,7 @@ impl Station {
                 self.clock_error = None;
                 self.clock_pending = Some(crate::clock::start(server.trim().to_string()));
             }
-            Command::ConnectRig { model, address, baud, ptt_method, ptt_port } => {
+            Command::ConnectRig { model, address, baud, ptt_method, ptt_port, rts_high } => {
                 let address = address.trim();
                 if address.is_empty() || address.len() > 200 {
                     return Err(StationError::new("rig", "Give the radio's serial port."));
@@ -223,7 +223,7 @@ impl Station {
                 if !(1200..=115_200).contains(&baud) {
                     return Err(StationError::new("rig", "Baud rate must be 1200 to 115200."));
                 }
-                self.connect_rig(&model, address, baud, &ptt_method, ptt_port.trim())?;
+                self.connect_rig(&model, address, baud, &ptt_method, ptt_port.trim(), rts_high)?;
             }
             Command::DisconnectRig => self.drop_rig(),
             Command::ListAudioOutputs => {
@@ -573,9 +573,6 @@ impl Station {
             return;
         };
         live.retry_at = Some(now + REOPEN_S);
-        if self.sdr.is_some() || self.input_id.is_empty() {
-            return;
-        }
         let Ok(capture) =
             self.backend().and_then(|b| b.open(&self.input_id).map_err(|e| StationError::new("audio", e)))
         else {
@@ -628,13 +625,16 @@ impl Station {
             // The end of a recording is not a gap: what is buffered is decoded.
             ended = replay;
             gap |= !replay;
-            if let Some(live) = source.live.as_mut().filter(|_| !replay) {
+            let sound_card = !replay && self.sdr.is_none() && !self.input_id.is_empty();
+            if let Some(live) = source.live.as_mut().filter(|_| sound_card) {
                 live.retry_at = Some(now + REOPEN_S);
             }
             source.info.fault = Some(if replay {
                 error
-            } else {
+            } else if sound_card {
                 format!("Audio input lost: {error}. Trying the same device again every {REOPEN_S} s.")
+            } else {
+                format!("Input lost: {error}. No other device was selected.")
             });
         }
         if gap {
@@ -836,18 +836,31 @@ impl Station {
         baud: u32,
         ptt_method: &str,
         ptt_port: &str,
+        rts_high: bool,
     ) -> Result<(), StationError> {
         let fail = |e: String| StationError::new("rig", e);
         let ptt = PttMethod::parse(ptt_method).ok_or_else(|| fail("Unknown PTT method.".into()))?;
         if ptt_port.len() > 200 {
             return Err(fail("The PTT port name is too long.".into()));
         }
+        if rts_high && matches!(ptt, PttMethod::Line(shackstack_rig::Line::Rts)) {
+            return Err(fail("RTS cannot be held high when it is the PTT line.".into()));
+        }
+        if rts_high && address.starts_with("tcp://") {
+            return Err(fail("A network connection has no RTS line.".into()));
+        }
         self.drop_rig(); // release the port before reopening it
         let line = matches!(ptt, PttMethod::Line(_));
         // Only a host that may transmit ever touches a PTT line.
         let open_line = line && self.radio_allowed;
-        let setup =
-            Setup { address: address.to_string(), baud, ptt, ptt_port: ptt_port.to_string(), open_line };
+        let setup = Setup {
+            address: address.to_string(),
+            baud,
+            ptt,
+            ptt_port: ptt_port.to_string(),
+            rts_high,
+            open_line,
+        };
         let link = RigLink::start(model, setup, self.opener.clone(), self.stop.flag()).map_err(fail)?;
         self.stop.watch_rig(Some(link.ptt()));
         self.rig = Some(link);

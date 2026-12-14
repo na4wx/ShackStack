@@ -102,6 +102,7 @@ impl Station {
                 found.rig_baud,
                 &found.ptt_method,
                 &found.ptt_port,
+                found.rts_high,
             );
         }
         *self.profile_mut() = found;

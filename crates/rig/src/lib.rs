@@ -116,25 +116,19 @@ impl ControlLine for SerialLine {
 /// The radio's CAT connection and, when a line keys it, that line.
 pub type Connection = (Box<dyn Port>, Option<Box<dyn ControlLine>>);
 
-/// Opens a serial device with DTR and RTS low and no flow control, or with
-/// hardware (RTS/CTS) flow control when `flow` is set.
+/// Opens a serial device with no flow control, DTR low and RTS low, or RTS high
+/// when `rts_high` is set.
 ///
 /// Many interfaces key the transmitter from these lines. The operating system
 /// may raise them for an instant while opening, which this program cannot
-/// prevent; they are lowered at once and the port is then left open. With
-/// `flow` the driver owns RTS, which a radio set to CAT RTS "enable" (a
-/// Yaesu FT-991A, for one) needs high before it will answer; only DTR is lowered.
-fn serial(address: &str, baud: u32, flow: bool) -> Result<Box<dyn serialport::SerialPort>, String> {
+/// prevent; they are set at once and the port is then left open. `rts_high` is
+/// only ever the operator's choice: a radio set to CAT RTS "enable" (a Yaesu
+/// FT-991A, for one) needs it before it will answer.
+fn serial(address: &str, baud: u32, rts_high: bool) -> Result<Box<dyn serialport::SerialPort>, String> {
     let fail = |e: &dyn std::fmt::Display| format!("cannot open {address}: {e}");
-    let mut port = serialport::new(address, baud)
-        .timeout(TIMEOUT)
-        .dtr_on_open(false)
-        .flow_control(if flow { serialport::FlowControl::Hardware } else { serialport::FlowControl::None })
-        .open()
-        .map_err(|e| fail(&e))?;
-    if !flow {
-        port.write_request_to_send(false).map_err(|e| fail(&e))?;
-    }
+    let mut port =
+        serialport::new(address, baud).timeout(TIMEOUT).dtr_on_open(false).open().map_err(|e| fail(&e))?;
+    port.write_request_to_send(rts_high).map_err(|e| fail(&e))?;
     port.write_data_terminal_ready(false).map_err(|e| fail(&e))?;
     Ok(port)
 }
@@ -144,7 +138,7 @@ pub fn open(address: &str, baud: u32) -> Result<Box<dyn Port>, String> {
     open_with(address, baud, false)
 }
 
-fn open_with(address: &str, baud: u32, flow: bool) -> Result<Box<dyn Port>, String> {
+fn open_with(address: &str, baud: u32, rts_high: bool) -> Result<Box<dyn Port>, String> {
     let fail = |e: &dyn std::fmt::Display| format!("cannot open {address}: {e}");
     if let Some(network) = address.strip_prefix("tcp://") {
         let target = network.to_socket_addrs().map_err(|e| fail(&e))?.next();
@@ -154,7 +148,7 @@ fn open_with(address: &str, baud: u32, flow: bool) -> Result<Box<dyn Port>, Stri
         stream.set_write_timeout(Some(TIMEOUT)).map_err(|e| fail(&e))?;
         return Ok(Box::new(stream));
     }
-    Ok(Box::new(serial(address, baud, flow)?))
+    Ok(Box::new(serial(address, baud, rts_high)?))
 }
 
 /// Opens the CAT connection and, if asked, the PTT line. An empty line port, or
@@ -163,25 +157,25 @@ pub fn connect(address: &str, baud: u32, line: Option<(Line, &str)>) -> Result<C
     connect_with(address, baud, line, false)
 }
 
-/// [`connect`], with RTS/CTS flow control on the CAT port when `flow` is set.
-/// Not for a radio keyed by RTS: the driver holds that line high.
+/// [`connect`], holding RTS high on the CAT port when `rts_high` is set.
+/// Not for a radio keyed by RTS.
 pub fn connect_with(
     address: &str,
     baud: u32,
     line: Option<(Line, &str)>,
-    flow: bool,
+    rts_high: bool,
 ) -> Result<Connection, String> {
-    let Some((line, port)) = line else { return Ok((open_with(address, baud, flow)?, None)) };
+    let Some((line, port)) = line else { return Ok((open_with(address, baud, rts_high)?, None)) };
     let no_lines = "a network connection has no RTS or DTR line";
     if port.starts_with("tcp://") || (port.is_empty() && address.starts_with("tcp://")) {
         return Err(no_lines.into());
     }
     if port.is_empty() || port == address {
-        let cat = serial(address, baud, flow)?;
+        let cat = serial(address, baud, rts_high)?;
         let keying = cat.try_clone().map_err(|e| format!("cannot use the PTT line: {e}"))?;
         return Ok((Box::new(cat), Some(Box::new(SerialLine(keying, line)))));
     }
-    let cat = open_with(address, baud, flow)?;
+    let cat = open_with(address, baud, rts_high)?;
     Ok((cat, Some(Box::new(SerialLine(serial(port, 9600, false)?, line)))))
 }
 

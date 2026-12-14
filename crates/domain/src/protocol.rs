@@ -126,6 +126,9 @@ pub enum Command {
         /// Serial port carrying the RTS or DTR line; empty for the CAT port.
         #[serde(default)]
         ptt_port: String,
+        /// Hold RTS high on the CAT port, for a radio that answers only then.
+        #[serde(default)]
+        rts_high: bool,
     },
     DisconnectRig,
     ListRadios,
@@ -730,6 +733,8 @@ pub struct Profile {
     pub ptt_method: String,
     /// Serial port carrying the RTS or DTR line; empty for the CAT port.
     pub ptt_port: String,
+    /// Hold RTS high on the CAT port. Off unless the operator turns it on.
+    pub rts_high: bool,
     pub name: String,
     pub callsign: String,
     pub grid: String,

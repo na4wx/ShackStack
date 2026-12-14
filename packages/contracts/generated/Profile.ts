@@ -11,7 +11,11 @@ ptt_method: string,
 /**
  * Serial port carrying the RTS or DTR line; empty for the CAT port.
  */
-ptt_port: string, name: string, callsign: string, grid: string, audio_device_id: string, 
+ptt_port: string, 
+/**
+ * Hold RTS high on the CAT port. Off unless the operator turns it on.
+ */
+rts_high: boolean, name: string, callsign: string, grid: string, audio_device_id: string, 
 /**
  * Radio model id from `shackstack_rig::MODELS`, or empty.
  */

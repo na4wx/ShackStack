@@ -208,6 +208,8 @@ td button { min-height: 28px; margin-right: 4px; }
 .settings .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin: 12px 0; }
 .settings .fields label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 550; color: var(--muted); }
 .settings .fields input, .settings .fields select { color: var(--text); font-size: 14px; font-weight: 400; min-height: 36px; width: 100%; }
+.settings .fields label.check { flex-direction: row; align-items: center; align-self: end; gap: 8px; min-height: 36px; }
+.settings .fields label.check input { width: 34px; min-height: 20px; }
 .settings .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--edge); }
 .settings .actions .end { margin-left: auto; }
 .settings button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent-raw) 16%, var(--raised)); }

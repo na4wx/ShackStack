@@ -22,8 +22,8 @@ const LINE_SETTLE: Duration = Duration::from_secs(2);
 const VOX_HANG: Duration = Duration::from_secs(3);
 
 /// Opens a radio: the address, baud rate, for line keying the line and its
-/// port, and whether to use RTS/CTS flow control. Replaceable so tests use a
-/// simulated line.
+/// port, and whether to hold RTS high on the CAT port. Replaceable so tests use
+/// a simulated line.
 pub type RigOpener =
     Arc<dyn Fn(&str, u32, Option<(Line, &str)>, bool) -> Result<Connection, String> + Send + Sync>;
 
@@ -58,6 +58,8 @@ pub(crate) struct Setup {
     pub baud: u32,
     pub ptt: PttMethod,
     pub ptt_port: String,
+    /// Hold RTS high on the CAT port; never set when RTS keys the radio.
+    pub rts_high: bool,
     /// The PTT line is opened only where the radio may be transmitted with.
     pub open_line: bool,
 }
@@ -199,18 +201,11 @@ fn serve(
     updates: &Sender<RigStatus>,
     fitted: &Mutex<Fitted>,
 ) -> Result<(), String> {
-    let line_request = match setup.ptt {
+    let line = match setup.ptt {
         PttMethod::Line(line) if setup.open_line => Some((line, setup.ptt_port.as_str())),
         _ => None,
     };
-    let (mut port, mut line) = opener(&setup.address, setup.baud, line_request, false)?;
-    // A radio set to CAT RTS "enable" says nothing while RTS is low. Try again with RTS/CTS flow
-    // control, unless RTS keys this radio: holding it high would transmit.
-    let may_flow = !matches!(setup.ptt, PttMethod::Line(Line::Rts)) && !setup.address.starts_with("tcp://");
-    if may_flow && shackstack_rig::read(port.as_mut(), protocol).is_err() {
-        drop((port, line));
-        (port, line) = opener(&setup.address, setup.baud, line_request, true)?;
-    }
+    let (mut port, line) = opener(&setup.address, setup.baud, line, setup.rts_high)?;
     let mut keying = match (&setup.ptt, line) {
         (PttMethod::Cat, _) => Keying::Cat,
         (PttMethod::Vox, _) => Keying::Vox,

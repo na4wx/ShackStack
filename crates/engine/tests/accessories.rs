@@ -349,6 +349,7 @@ fn radio_antenna_and_tuner_are_set_and_read_back() {
         baud: 9600,
         ptt_method: String::new(),
         ptt_port: String::new(),
+        rts_high: false,
     };
     s.handle(connect).unwrap();
     let port_two = Antenna { radio_port: 2, ..antenna("vertical", &["20m"], 0) };
