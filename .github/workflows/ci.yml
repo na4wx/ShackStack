@@ -60,3 +60,27 @@ jobs:
             target/release/bundle/pacman/*.tar.gz
             target/release/bundle/pacman/PKGBUILD
           if-no-files-found: error
+
+  # A pushed version tag such as v0.1.0 gathers the installers into a draft
+  # release. Nothing is public until someone presses Publish on GitHub.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [core, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag must match the app's version
+        run: |
+          version=$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")
+          test "$GITHUB_REF_NAME" = "v$version" || { echo "Tag $GITHUB_REF_NAME, app version $version"; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          find installers -type f -print0 | xargs -0 gh release create "$GITHUB_REF_NAME" \
+            --draft --verify-tag --title "ShackStack $GITHUB_REF_NAME" --notes-file .github/release-notes.md
