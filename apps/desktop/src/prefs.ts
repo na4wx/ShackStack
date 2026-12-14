@@ -12,6 +12,7 @@ export const PREF = {
   midi: "midi",
   step: "tuneStep",
   keyType: "handKeyType",
+  lowPower: "lowPower",
 } as const;
 
 export const pref = (key: string, fallback = "") => localStorage.getItem(key) ?? fallback;

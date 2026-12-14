@@ -27,13 +27,20 @@ import Transmit, { type TxSettings } from "./Transmit";
 
 type View = "operate" | "map" | "logbook" | "messages" | "network" | "settings";
 
-function useStation() {
+/** How long to wait between asking for the station's state, in ms. */
+const REFRESH = { full: 200, lowPower: 500 };
+
+function useStation(lowPower: boolean) {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [events, setEvents] = useState<OutputEvent[]>([]);
   const [error, setError] = useState("");
   const [online, setOnline] = useState(true);
   const cursor = useRef({ generation: 0, seq: 0 });
   const modules = useRef<{ rev: number; list: Snapshot["modules"] }>({ rev: 0, list: [] });
+  const pace = useRef(REFRESH.full);
+  pace.current = lowPower ? REFRESH.lowPower : REFRESH.full;
+  /** The state last drawn, so that an unchanged one costs no redraw. */
+  const shown = useRef("");
 
   useEffect(() => {
     let stopped = false;
@@ -50,13 +57,18 @@ function useStation() {
           cursor.current = { generation: s.generation, seq: s.events.at(-1)?.seq ?? cursor.current.seq };
           if (changed) setEvents(s.events);
           else if (s.events.length) setEvents((old) => [...old, ...s.events].slice(-2000));
-          setSnap(s);
+          // Events are kept above; the module list is covered by its revision.
+          const state = JSON.stringify({ ...s, events: undefined, modules: undefined });
+          if (state !== shown.current) {
+            shown.current = state;
+            setSnap(s);
+          }
           setOnline(true);
         }
       } catch {
         setOnline(false);
       }
-      if (!stopped) setTimeout(poll, 100);
+      if (!stopped) setTimeout(poll, pace.current);
     };
     void poll();
     return () => {
@@ -142,7 +154,9 @@ function SourceBar({ snap, run }: { snap: Snapshot; run: (c: Command) => Promise
 const time = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 
 export default function App() {
-  const { snap, events, error, online, run } = useStation();
+  const [lowPower, setLowPower] = useState(() => pref(PREF.lowPower) === "1");
+  useEffect(() => setPref(PREF.lowPower, lowPower ? "1" : ""), [lowPower]);
+  const { snap, events, error, online, run } = useStation(lowPower);
   const [view, setView] = useState<View>("operate");
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("station");
   const [contact, setContact] = useDraft("logbook.entry");
@@ -304,7 +318,8 @@ export default function App() {
           else setTxSettings((t) => ({ ...t, dialMhz: (hz / 1e6).toFixed(6) }));
         }} />}
         {view === "settings" && (
-          <Settings snap={snap} dialHz={dial} tab={settingsTab} setTab={setSettingsTab} theme={theme} setTheme={setTheme} resetLayout={() => {
+          <Settings snap={snap} dialHz={dial} tab={settingsTab} setTab={setSettingsTab} theme={theme} setTheme={setTheme}
+            lowPower={lowPower} setLowPower={setLowPower} resetLayout={() => {
             setHeights({ wide: 36, text: 24 });
             setCollapsed(false);
           }} />
@@ -348,7 +363,7 @@ export default function App() {
             {source && !collapsed && (
               <>
                 <div className="spectrum-wrap" style={{ flexBasis: `${height}%` }}>
-                  <Spectrum theme={theme} sampleRate={source.sample_rate} selectedHz={snap.analysis_hz}
+                  <Spectrum theme={theme} lowPower={lowPower} sampleRate={source.sample_rate} selectedHz={snap.analysis_hz}
                     busy={snap.tx.state === "scheduled" || snap.tx.state === "transmitting"}
                     onTune={source.live && snap.rig?.connected
                       ? (hz) => void run({ type: "tune_audio", hz, generation: snap.generation }) : null}

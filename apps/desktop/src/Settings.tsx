@@ -78,11 +78,13 @@ interface Props {
   tab: SettingsTab;
   setTab: (t: SettingsTab) => void;
   setTheme: (t: string) => void;
+  lowPower: boolean;
+  setLowPower: (on: boolean) => void;
   resetLayout: () => void;
   dialHz: number;
 }
 
-export default function Settings({ snap, tab, setTab, theme, setTheme, resetLayout, dialHz }: Props) {
+export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower, setLowPower, resetLayout, dialHz }: Props) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [form, setForm] = useState<Profile | null>(null);
   const [status, setStatus] = useState("");
@@ -453,6 +455,10 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, resetLayo
                 </button>
               ))}
             </div>
+            <label>
+              <input type="checkbox" checked={lowPower} onChange={(e) => setLowPower(e.target.checked)} /> Low power
+            </label>
+            <p className="hint">For a small computer or remote desktop: no waterfall, and the screen is redrawn less often.</p>
             <div className="actions">
               <button onClick={resetLayout}><Icon name="refresh" />Reset layout</button>
             </div>

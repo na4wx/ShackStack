@@ -60,7 +60,14 @@ pub fn program(name: &str) -> Result<PathBuf, ModuleError> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o755)).map_err(fail)?;
     }
-    std::fs::rename(&temporary, &path).map_err(fail)?;
+    if let Err(e) = std::fs::rename(&temporary, &path) {
+        // Windows will not replace a program that is running: another session
+        // may have written this one and started it in the meantime.
+        let _ = std::fs::remove_file(&temporary);
+        if !std::fs::read(&path).is_ok_and(|have| have == *bytes) {
+            return Err(fail(e));
+        }
+    }
     Ok(path)
 }
 
@@ -85,12 +92,17 @@ impl Drop for Work {
 pub fn run(name: &str, args: &[&str], dir: &Path) -> Result<String, ModuleError> {
     let mut command = Command::new(program(name)?);
     command.args(args).current_dir(dir).stdin(Stdio::null());
-    // On Linux a program just written out can be "busy" for a moment: another
-    // thread starting a process briefly holds a copy of the open file.
+    // A program just written out can be unavailable for a moment. On Linux
+    // another thread starting a process briefly holds a copy of the open file;
+    // Windows denies access while it is being replaced or scanned.
     let mut tries = 0;
     let out = loop {
         match command.output() {
-            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 100 => {
+            Err(e)
+                if tries < 100
+                    && (e.kind() == std::io::ErrorKind::ExecutableFileBusy
+                        || cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied) =>
+            {
                 tries += 1;
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }

@@ -1,10 +1,11 @@
 An early build of ShackStack, an amateur radio station application.
 
-**Changed in 0.1.2** (not yet tried on the radio that showed the faults)
-- A sound card that drops out is now reopened every 2 s. This does not stop a USB link from dropping: check the
-  cable, port and hub.
-- New setting, Settings > Radio Settings > "Radio needs RTS high", for a Yaesu with CAT RTS enabled (FT-991A).
-  Off by default. Leave it off if RTS keys your radio.
+**Changed in 0.1.3** (not yet tried on the computer that showed the faults)
+- New setting, Settings > Appearance > "Low power", for a small computer or remote desktop: no waterfall, and
+  the screen is redrawn less often.
+- With the setting off, the screen is now redrawn only when something has changed, and less often.
+- Linux: the sound card is read with a larger buffer, meant to stop samples being lost on a busy computer.
+- Windows: fixed an occasional "Access is denied" when starting an FT8 or similar decoder.
 
 **Please read before installing**
 - **Transmit has never been tried on a real radio.** For a first test use a dummy load and low power, and follow

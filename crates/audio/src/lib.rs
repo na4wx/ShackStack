@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex};
 
 /// Ring capacity; the engine normally drains it every 20 ms.
 const RING_SECONDS: usize = 10;
+/// Capture period asked for on Linux: 50 ms, in a buffer of two.
+const PERIODS_PER_SECOND: u32 = 20;
 
 pub struct CpalBackend;
 
@@ -27,19 +29,31 @@ impl AudioBackend for CpalBackend {
         let device = host.device_by_id(&parsed).ok_or("That audio device is not connected.")?;
         let supported = device.default_input_config().map_err(|e| e.to_string())?;
         let rate = supported.sample_rate();
-        let config = supported.config();
-        let (producer, consumer) = rtrb::RingBuffer::new(rate as usize * RING_SECONDS);
-        let shared = Arc::new(Shared::default());
-        let stream = match supported.sample_format() {
-            SampleFormat::F32 => build::<f32>(&device, config, producer, shared.clone()),
-            SampleFormat::I16 => build::<i16>(&device, config, producer, shared.clone()),
-            SampleFormat::U16 => build::<u16>(&device, config, producer, shared.clone()),
-            SampleFormat::I32 => build::<i32>(&device, config, producer, shared.clone()),
-            other => Err(format!("Unsupported sample format {other}.")),
-        }?;
+        let channels = supported.config().channels;
+        let start = |config: cpal::StreamConfig| {
+            let (producer, consumer) = rtrb::RingBuffer::new(rate as usize * RING_SECONDS);
+            let shared = Arc::new(Shared::default());
+            let stream = match supported.sample_format() {
+                SampleFormat::F32 => build::<f32>(&device, config, producer, shared.clone()),
+                SampleFormat::I16 => build::<i16>(&device, config, producer, shared.clone()),
+                SampleFormat::U16 => build::<u16>(&device, config, producer, shared.clone()),
+                SampleFormat::I32 => build::<i32>(&device, config, producer, shared.clone()),
+                other => Err(format!("Unsupported sample format {other}.")),
+            }?;
+            Ok::<_, String>((stream, consumer, shared))
+        };
+        let mut config = supported.config();
+        // ALSA's own choice can be a few milliseconds, which a busy computer overruns. A card
+        // that will not give the longer period is opened with its own.
+        if cfg!(target_os = "linux") {
+            if let cpal::SupportedBufferSize::Range { min, max } = *supported.buffer_size() {
+                config.buffer_size = cpal::BufferSize::Fixed((rate / PERIODS_PER_SECOND).clamp(min, max));
+            }
+        }
+        let (stream, consumer, shared) = start(config).or_else(|_| start(supported.config()))?;
         stream.play().map_err(|e| e.to_string())?;
         let name = device.description().map_or_else(|_| id.to_string(), |x| x.name().to_string());
-        Ok(Box::new(CpalCapture { _stream: stream, consumer, shared, rate, channels: config.channels, name }))
+        Ok(Box::new(CpalCapture { _stream: stream, consumer, shared, rate, channels, name }))
     }
 
     fn outputs(&self) -> Result<Vec<AudioDevice>, String> {

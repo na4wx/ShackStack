@@ -3,6 +3,8 @@ import { send, spectrum } from "./api";
 import { useControl } from "./controls";
 
 const HISTORY = 240;
+/** How long to wait between asking for new rows, in ms. */
+const PACE = { full: 50, lowPower: 125 };
 const stored = (key: string, fallback: number) => Number(localStorage.getItem(key) ?? fallback);
 /** Waterfall colour stops: low, middle, high as theme variables or fixed colours. */
 const PALETTES: Record<string, [string, string, string]> = {
@@ -22,6 +24,8 @@ interface Props {
   busy: boolean;
   /** Changes when the theme does, so colours are re-read. */
   theme: string;
+  /** No waterfall, and fewer redraws, for a computer that struggles to draw. */
+  lowPower: boolean;
 }
 
 function rgb(name: string): [number, number, number] {
@@ -30,7 +34,7 @@ function rgb(name: string): [number, number, number] {
   return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
 }
 
-export default function Spectrum({ sampleRate, selectedHz, onSelect, onTune, busy, theme }: Props) {
+export default function Spectrum({ sampleRate, selectedHz, onSelect, onTune, busy, theme, lowPower }: Props) {
   /** Never remembered: a click moves the radio only after being asked to in this session. */
   const [clickTunes, setClickTunes] = useState(false);
   const tuning = clickTunes && !!onTune;
@@ -79,6 +83,8 @@ export default function Spectrum({ sampleRate, selectedHz, onSelect, onTune, bus
     data.current.next = 0;
     data.current.generation = 0;
     let stopped = false;
+    // What the canvases show now: nothing is redrawn until this or the data changes.
+    let drawn = "";
     const [bg, mid, top] = (PALETTES[palette] ?? PALETTES.Theme).map(rgb);
 
     const colour = (db: number, out: Uint8ClampedArray, at: number) => {
@@ -91,11 +97,13 @@ export default function Spectrum({ sampleRate, selectedHz, onSelect, onTune, bus
 
     const push = (row: Float32Array) => {
       const d = data.current;
-      const g = d.store.getContext("2d")!;
-      g.drawImage(d.store, 0, 1);
-      const image = g.createImageData(row.length, 1);
-      row.forEach((db, i) => colour(db, image.data, i * 4));
-      g.putImageData(image, 0, 0);
+      if (!lowPower) {
+        const g = d.store.getContext("2d")!;
+        g.drawImage(d.store, 0, 1);
+        const image = g.createImageData(row.length, 1);
+        row.forEach((db, i) => colour(db, image.data, i * 4));
+        g.putImageData(image, 0, 0);
+      }
       // The trace is smoothed; the waterfall and peak hold keep every row.
       const k = 1 / view.current.average;
       if (!d.latest || d.latest.length !== row.length) d.latest = row.slice();
@@ -104,32 +112,39 @@ export default function Spectrum({ sampleRate, selectedHz, onSelect, onTune, bus
       else row.forEach((db, i) => (d.peak![i] = Math.max(d.peak![i], db)));
     };
 
-    const draw = () => {
+    const draw = (fresh: boolean) => {
       const t = trace.current;
       const w = fall.current;
-      if (!t || !w) return;
+      if (!t) return;
+      const scale = lowPower ? Math.min(1, devicePixelRatio) : devicePixelRatio;
+      const canvases = w ? [t, w] : [t];
+      const state = JSON.stringify([view.current, scale, canvases.map((c) => [c.clientWidth, c.clientHeight])]);
+      if (!fresh && state === drawn) return;
+      drawn = state;
       const { lo, hi, nyquist, selectedHz, peakHold, floor, ceil } = view.current;
-      for (const c of [t, w]) {
-        const width = Math.round(c.clientWidth * devicePixelRatio);
-        const height = Math.round(c.clientHeight * devicePixelRatio);
+      for (const c of canvases) {
+        const width = Math.round(c.clientWidth * scale);
+        const height = Math.round(c.clientHeight * scale);
         if (c.width !== width || c.height !== height) Object.assign(c, { width, height });
       }
       const x = (hz: number) => ((hz - lo) / (hi - lo)) * t.width;
       const { store, latest, peak } = data.current;
 
-      const wg = w.getContext("2d")!;
-      wg.clearRect(0, 0, w.width, w.height);
-      wg.imageSmoothingEnabled = false;
-      if (latest) {
-        const sx = (lo / nyquist) * store.width;
-        const sw = ((hi - lo) / nyquist) * store.width;
-        wg.drawImage(store, sx, 0, sw, HISTORY, 0, 0, w.width, w.height);
+      if (w) {
+        const wg = w.getContext("2d")!;
+        wg.clearRect(0, 0, w.width, w.height);
+        wg.imageSmoothingEnabled = false;
+        if (latest) {
+          const sx = (lo / nyquist) * store.width;
+          const sw = ((hi - lo) / nyquist) * store.width;
+          wg.drawImage(store, sx, 0, sw, HISTORY, 0, 0, w.width, w.height);
+        }
       }
 
       const g = t.getContext("2d")!;
       const style = getComputedStyle(document.documentElement);
       g.clearRect(0, 0, t.width, t.height);
-      g.font = `${11 * devicePixelRatio}px ui-monospace, monospace`;
+      g.font = `${11 * scale}px ui-monospace, monospace`;
       g.fillStyle = g.strokeStyle = style.getPropertyValue("--line");
       g.lineWidth = 1;
       const step = [50, 100, 200, 500, 1000, 2000, 5000].find((s) => (hi - lo) / s <= 10) ?? 10000;
@@ -142,7 +157,7 @@ export default function Spectrum({ sampleRate, selectedHz, onSelect, onTune, bus
       const line = (row: Float32Array, colourName: string) => {
         const binHz = nyquist / row.length;
         g.strokeStyle = style.getPropertyValue(colourName);
-        g.lineWidth = devicePixelRatio;
+        g.lineWidth = scale;
         g.beginPath();
         for (let i = Math.floor(lo / binHz); i <= Math.min(row.length - 1, Math.ceil(hi / binHz)); i++) {
           const y = ((ceil - Math.max(floor, row[i])) / (ceil - floor)) * t.height;
@@ -154,8 +169,8 @@ export default function Spectrum({ sampleRate, selectedHz, onSelect, onTune, bus
       if (latest) line(latest, "--accent");
       // Receive passband marker (decoder tone, not a radio dial).
       g.fillStyle = style.getPropertyValue("--warn");
-      g.fillRect(x(selectedHz) - devicePixelRatio, 0, 2 * devicePixelRatio, t.height);
-      g.fillText(`RX ${Math.round(selectedHz)}`, x(selectedHz) + 6, 12 * devicePixelRatio);
+      g.fillRect(x(selectedHz) - scale, 0, 2 * scale, t.height);
+      g.fillText(`RX ${Math.round(selectedHz)}`, x(selectedHz) + 6, 12 * scale);
     };
 
     const poll = async () => {
@@ -176,17 +191,17 @@ export default function Spectrum({ sampleRate, selectedHz, onSelect, onTune, bus
         }
         frame.rows.forEach(push);
         d.next = frame.first + frame.rows.length;
-        draw();
+        draw(frame.rows.length > 0);
       } catch {
         /* the status strip reports connection loss */
       }
-      if (!stopped) setTimeout(poll, 50);
+      if (!stopped) setTimeout(poll, lowPower ? PACE.lowPower : PACE.full);
     };
     void poll();
     return () => {
       stopped = true;
     };
-  }, [theme, sampleRate, palette]);
+  }, [theme, sampleRate, palette, lowPower]);
 
   const hzAt = (clientX: number, el: HTMLElement) => {
     const r = el.getBoundingClientRect();
@@ -239,9 +254,9 @@ export default function Spectrum({ sampleRate, selectedHz, onSelect, onTune, bus
           <label>Averaging <select value={average} onChange={(e) => setAverage(+e.target.value)}>
             {[1, 2, 4, 8, 16].map((n) => <option key={n} value={n}>{n === 1 ? "Off" : `${n} rows`}</option>)}
           </select></label>
-          <label>Colors <select value={palette} onChange={(e) => setPalette(e.target.value)}>
+          {!lowPower && <label>Colors <select value={palette} onChange={(e) => setPalette(e.target.value)}>
             {Object.keys(PALETTES).map((p) => <option key={p}>{p}</option>)}
-          </select></label>
+          </select></label>}
           <label>FFT <select value={fftSize} onChange={(e) => setFftSize(+e.target.value)}>
             {!fftSize && <option value={0}>Default</option>}
             {[512, 1024, 2048, 4096, 8192, 16384].map((n) => <option key={n} value={n}>{n}</option>)}
@@ -270,7 +285,7 @@ export default function Spectrum({ sampleRate, selectedHz, onSelect, onTune, bus
         }}
       >
         <canvas ref={trace} className="trace" />
-        <canvas ref={fall} className="waterfall" />
+        {!lowPower && <canvas ref={fall} className="waterfall" />}
       </div>
     </section>
   );
