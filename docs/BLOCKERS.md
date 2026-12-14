@@ -23,7 +23,7 @@ remaining work with nothing in the way but effort. Last updated 2026-12-13.
 | B15 | Signal classifier | Off-air labelled captures | Rule-based, validated on synthetic signals only (docs/classifier.md); 8 classes, otherwise unknown |
 | B16 | Built-in TLS for remote access | Certificate approach | Tunnel over SSH/VPN (docs/remote.md) |
 | B17 | Signed installers | Signing certificates | Unsigned builds |
-| B18 | Linux and Windows builds, CI | Running the workflow on GitHub | Written, never run |
+| B18 | Linux and Windows on real machines | Someone to install and run them | CI builds and tests all three platforms (first green 2026-12-13); the Linux and Windows apps have never been opened by a person |
 | B19 | Offering source with releases | Where the operator will publish it | GPL-3.0-or-later chosen 2026-12-13; nothing published |
 | B20 | Full-screen toggle, native UI of the new screens | A person at the screen | Browser walkthrough passes; release app starts |
 | B21 | 30-minute and overnight soak, performance budgets | Time on target hardware | Not measured |
@@ -56,7 +56,7 @@ remaining work with nothing in the way but effort. Last updated 2026-12-13.
 - SDR: rtl_tcp never tried with a real server; SigMF interchange untested.
 - HTTPS goes through the system `curl`; upload reply formats are from memory of each service.
 - The time-out timer is 180 s (300 s for fixed-length modes). Use reduced power for long transmissions.
-- Building needs gfortran; Linux and Windows builds are untested.
+- Building needs gfortran.
 - ARDOP connected sessions: only ever tried against itself over clean simulated audio; turnaround with real PTT
   and audio latency unknown. On a test file a session lasts at most 15 minutes.
 - JS8 automatic replies (off by default): wording and throttling are ours or from memory of JS8Call.
@@ -75,6 +75,6 @@ remaining work with nothing in the way but effort. Last updated 2026-12-13.
 - IC-705/9700 combined tone command; CW sidetone latency; a physical MIDI controller and hot-plug.
 - Voice to text (optional `base.en` and other models): tried on one clean recorded sentence only, never on
   radio audio. Expect errors on weak or mistuned signals and callsigns; Whisper can invent words. Not fed by
-  digital voice. Speed on slower computers is unmeasured; the whisper.cpp build is untested on Linux and Windows.
+  digital voice. Speed on slower computers is unmeasured; the whisper.cpp build has not been run by a person on Linux or Windows.
 - Saved frequencies: recall tried only on a simulated radio. Split uses the repeater offset, so it stays on one
   band; cross-band and HF split are not supported.

@@ -17,7 +17,7 @@ Modes: [MODES.md](MODES.md).
 
 ## Next
 1. Operator: bench checklist, off-air checks of the modes, accounts for uploads and Winlink.
-2. Commit, push and run CI (Linux and Windows have never been built).
+2. Open the Linux and Windows installers from CI on real machines.
 3. Remaining unbuilt items in BLOCKERS.md; feature-ledger.md has not been updated for this work.
 
 ## Key files
