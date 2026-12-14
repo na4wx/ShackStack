@@ -187,12 +187,21 @@ fn main() {
     let _ = std::fs::remove_file(&archive);
     run(Command::new("ar").arg("rcs").arg(&archive).args(&library));
 
+    // Older gfortran (before 13) has no such option and links it statically
+    // along with libgfortran.
+    let quadmath_flag = Command::new(&fc)
+        .args(["-static-libquadmath", "-dumpversion"])
+        .output()
+        .is_ok_and(|o| o.status.success());
     for (name, own) in PROGRAMS.iter().zip([jt9, wsprd, gen, msk]) {
         let program = out.join(name);
         let mut link = Command::new(&fc);
         link.args(&own).arg(&archive).arg("-o").arg(&program);
         // Nothing from the compiler's own libraries may be needed at run time.
-        link.args(["-static-libgfortran", "-static-libquadmath", "-static-libgcc"]);
+        link.args(["-static-libgfortran", "-static-libgcc"]);
+        if quadmath_flag {
+            link.arg("-static-libquadmath");
+        }
         match os.as_str() {
             // JT9 and Q65 put large arrays on the stack, as WSJT-X's own build allows for.
             "macos" => link.args([
