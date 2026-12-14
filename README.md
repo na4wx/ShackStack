@@ -14,7 +14,7 @@ Most of it has only been tested against simulations or its own signals. See
 Needs C, C++ and Fortran compilers (for the decoders), Rust 1.97+, Node 24+ (with corepack) and Python 3 (only to regenerate fixtures).
 
 - macOS (tested on Apple Silicon): Xcode command line tools and `brew install gcc` (gfortran).
-- Linux (built and tested in CI only): Tauri 2 packages, on Debian `libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev`.
+- Linux (Debian 12, Ubuntu 22.04 or newer): Tauri 2 packages, on Debian `libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev`.
 - Windows (built and tested in CI only): MSVC build tools, LLVM `clang-cl` and WebView2.
 
 ```bash

@@ -6,7 +6,8 @@ An early build of ShackStack, an amateur radio station application.
 - Most modes have only been checked against their own signals. See `docs/BLOCKERS.md`.
 - The installers are **not signed**, so macOS and Windows will warn that the developer is unknown. On macOS,
   after the first attempt to open it, allow it under System Settings > Privacy & Security.
-- The Linux and Windows apps are built and tested automatically but have not yet been run by a person.
+- Linux needs Debian 12, Ubuntu 22.04 or newer (the 0.1.0 Linux packages only ran on very new systems).
+- The Linux and Windows apps are built and tested automatically but have had little use by people.
 
 **Which file**
 | System | File |
