@@ -332,6 +332,6 @@ mod tests {
         busy.join().unwrap();
         let audit = std::fs::read_to_string(dir.join("audit.log")).unwrap();
         assert!(audit.contains("stop_tx") && audit.contains("forbidden"));
-        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(dir).ok();
     }
 }

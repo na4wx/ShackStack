@@ -57,6 +57,6 @@ mod tests {
         std::fs::write(new.join("live.sqlite"), "newer").unwrap();
         assert!(!carry_over(&old, &new).unwrap());
         assert_eq!(std::fs::read_to_string(new.join("live.sqlite")).unwrap(), "newer");
-        std::fs::remove_dir_all(&root).unwrap();
+        std::fs::remove_dir_all(&root).ok();
     }
 }

@@ -641,7 +641,7 @@ mod tests {
             assert!(text.contains(part), "missing {part} in {text}");
         }
         assert_eq!(log.save(&entry()).unwrap_err().code, "duplicate");
-        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
@@ -696,7 +696,7 @@ mod tests {
         assert_eq!(log.update(c.id, &edit).unwrap().contact.rst_sent, "579");
         log.delete(c.id).unwrap();
         assert_eq!(log.delete(c.id).unwrap_err().code, "not_found");
-        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(dir).ok();
     }
 
     /// Every mode name the log form can fill in is accepted.
@@ -748,6 +748,6 @@ mod tests {
         let live = Logbook::open_live(&dir).unwrap();
         let report = live.import(&practice.export_adif().unwrap(), true).unwrap();
         assert_eq!((report.new, report.errors.len()), (0, 1));
-        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(dir).ok();
     }
 }

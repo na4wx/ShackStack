@@ -193,7 +193,7 @@ mod tests {
         save(&dir, "../a.txt", b"two").unwrap();
         assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"one");
         assert_eq!(std::fs::read(dir.join("a-2.txt")).unwrap(), b"two");
-        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
@@ -218,6 +218,6 @@ mod tests {
         let Reply::Attachments(files) = s.list_attachments().unwrap() else { panic!() };
         let names: Vec<_> = files.iter().map(|f| (f.name.as_str(), f.bytes)).collect();
         assert_eq!(names, [("form.xml", 4), ("message.txt", 30_000)]);
-        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(dir).ok();
     }
 }

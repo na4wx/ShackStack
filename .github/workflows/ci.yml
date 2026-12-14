@@ -20,7 +20,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
+      - run: cargo test --locked --no-fail-fast
       - run: git diff --exit-code packages/contracts
       - run: node tools/check-contrast.mjs
       - run: pnpm --filter @shackstack/desktop build

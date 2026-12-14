@@ -241,6 +241,6 @@ mod tests {
         log.apply_confirmations(&plan).unwrap();
         let grids = log.awards().unwrap();
         assert_eq!(grids.iter().find(|a| a.name.starts_with("Grid")).unwrap().confirmed, 1);
-        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(dir).ok();
     }
 }

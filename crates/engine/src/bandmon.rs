@@ -139,6 +139,6 @@ mod tests {
         *time.lock().unwrap() += KEEP_S;
         let report = s.band_report();
         assert!(report.local.is_empty() && report.remote.is_empty());
-        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(dir).ok();
     }
 }

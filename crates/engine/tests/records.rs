@@ -135,7 +135,7 @@ fn time_machine_replays_the_buffer_and_keeps_capturing() {
     s.handle(Command::LoadRecording { id: "ft8-offair".into() }).unwrap();
     assert!(!recorder(&mut s).can_bookmark);
     assert_eq!(s.handle(Command::AddBookmark { label: "x".into() }).unwrap_err().code, "recording");
-    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(dir).ok();
 }
 
 /// A carrier 1 kHz above a point 20 kHz up from the centre, and nothing else.
@@ -258,7 +258,7 @@ fn receivers_are_chosen_and_iq_is_recorded_and_bookmarked() {
     assert!(!s.snapshot(0).playing);
     s.handle(Command::Play).unwrap();
     assert_eq!(s.snapshot(0).position_s, 0.0, "from the end it starts again");
-    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(dir).ok();
 }
 
 fn contact(call: &str, start: &str) -> NewContact {
@@ -349,5 +349,5 @@ fn confirmations_cards_and_summit_activations() {
     assert!(s.handle(remove("../x.txt")).is_err());
     let Reply::Attachments(files) = s.handle(remove("x.txt")).unwrap() else { panic!() };
     assert!(files.is_empty());
-    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(dir).ok();
 }

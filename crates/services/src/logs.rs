@@ -343,6 +343,6 @@ mod tests {
         assert!(tqsl_upload(&fake, "Home", &dir.join("a.adi")).unwrap().contains("skipped"));
         assert!(tqsl_upload(&fake, "Other", &dir.join("a.adi")).is_err());
         assert!(tqsl_upload(&fake, "-q", &dir.join("a.adi")).is_err());
-        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

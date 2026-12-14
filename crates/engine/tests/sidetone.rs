@@ -82,5 +82,5 @@ fn the_hand_key_is_heard_in_the_headset_and_stop_silences_it() {
     key(&mut s, true);
     elapse(&mut s, 0.4);
     assert!(heard.lock().unwrap().is_empty());
-    std::fs::remove_dir_all(&s.dir).unwrap();
+    std::fs::remove_dir_all(&s.dir).ok();
 }
