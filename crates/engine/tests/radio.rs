@@ -464,7 +464,7 @@ impl shackstack_rig::ControlLine for FakeLine {
 fn rekey(b: &mut Bench, ptt: &str) -> Arc<Mutex<Vec<bool>>> {
     let changes = Arc::new(Mutex::new(Vec::new()));
     let (world, log) = (b.world.clone(), changes.clone());
-    b.station.set_rig_opener(Arc::new(move |address, baud, line| {
+    b.station.set_rig_opener(Arc::new(move |address, baud, line, _flow| {
         let port = shackstack_rig::open(address, baud)?;
         let line = line
             .map(|_| Box::new(FakeLine(world.clone(), log.clone())) as Box<dyn shackstack_rig::ControlLine>);
@@ -702,4 +702,70 @@ fn recalling_a_repeater_tunes_the_radio_and_keys_nothing() {
     let snap = b.station.snapshot(0);
     assert_eq!(snap.active_module.as_deref(), Some("shackstack.mode.fm"));
     assert!(!b.keyed() && !b.commands().iter().any(|c| c.starts_with("TX")));
+}
+
+/// A Yaesu that, like an FT-991A with CAT RTS set to enable, answers only while RTS is high.
+struct RtsGated {
+    flow: bool,
+    command: Vec<u8>,
+    reply: std::collections::VecDeque<u8>,
+}
+
+impl std::io::Read for RtsGated {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let Some(next) = self.reply.pop_front() else { return Ok(0) };
+        buf[0] = next;
+        Ok(1)
+    }
+}
+
+impl Write for RtsGated {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        for &b in bytes {
+            self.command.push(b);
+            if b == b';' {
+                let reply: &[u8] = match (self.flow, self.command.as_slice()) {
+                    (true, b"FA;") => b"FA014065600;",
+                    (true, b"MD0;") => b"MD0C;",
+                    _ => b"",
+                };
+                self.reply.extend(reply);
+                self.command.clear();
+            }
+        }
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Reconnects as a Yaesu behind [`RtsGated`]; returns the flow-control setting of each open.
+fn gated(b: &mut Bench, ptt: &str) -> Arc<Mutex<Vec<bool>>> {
+    let opens = Arc::new(Mutex::new(Vec::new()));
+    let log = opens.clone();
+    b.station.set_rig_opener(Arc::new(move |_, _, _, flow| {
+        log.lock().unwrap().push(flow);
+        Ok((Box::new(RtsGated { flow, command: Vec::new(), reply: Default::default() }), None))
+    }));
+    b.station.handle(connect("yaesu", "/dev/ttyUSB-sim".into(), ptt)).unwrap();
+    opens
+}
+
+#[test]
+fn a_radio_silent_with_rts_low_is_tried_again_with_flow_control() {
+    let mut b = bench("flow");
+    let opens = gated(&mut b, "cat");
+    b.until("connected", |s, _| s.rig.as_ref().is_some_and(|r| r.connected && r.dial_hz == Some(14_065_600)));
+    assert_eq!(*opens.lock().unwrap(), [false, true]);
+}
+
+#[test]
+fn a_radio_keyed_by_rts_is_never_given_flow_control() {
+    let mut b = bench("flow-rts");
+    let opens = gated(&mut b, "rts");
+    b.until("tried", |_, _| !opens.lock().unwrap().is_empty());
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(*opens.lock().unwrap(), [false], "RTS high would key the transmitter");
+    assert!(b.station.snapshot(0).rig.is_none_or(|r| !r.connected));
 }
