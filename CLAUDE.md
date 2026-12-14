@@ -18,7 +18,13 @@ Resume from `docs/PROGRESS.md`, but check code and test results before trusting 
   decision, 2026-12-13): no unlock file and no arm step; the radio is readied when the operator sends or talks,
   and automatic sending only while its switch is on. Keep STOP, the time-out timer, the band-edge and antenna
   checks, and no transmitting while a recording is open except voice memories. Never run it against a real port
-  or audio device in development.
+  or audio device in development, except as in the next rule.
+- Receive-only testing (operator's decision, 2026-12-14): on the operator's Linux go box, you may capture audio
+  from the radio's sound card, and open its CAT port to read frequency and mode. Never key, send, tune, change the
+  mode or any radio setting, and never select a radio output or a PTT port. Prefer `shackstack-stationd`, which
+  cannot transmit; if the desktop app is needed, leave its radio output unset and its transmit and tuning controls
+  alone. Opening a port can raise RTS or DTR and key some radios, so before the first CAT test ask the operator to
+  connect a dummy load and set low power, and wait for their answer. Holding RTS high stays the operator's choice.
 - A new mode is a crate under `modules/modes/` plus one line in `modules/builtins`. No engine or shell changes,
   no per-mode conditionals in the UI (render by `ViewKind`).
 - Record anything blocked or unverified in `docs/BLOCKERS.md`.
