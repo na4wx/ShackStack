@@ -83,12 +83,20 @@ impl Drop for Work {
 
 /// Runs a program in `dir` and returns what it printed.
 pub fn run(name: &str, args: &[&str], dir: &Path) -> Result<String, ModuleError> {
-    let out = Command::new(program(name)?)
-        .args(args)
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(fail)?;
+    let mut command = Command::new(program(name)?);
+    command.args(args).current_dir(dir).stdin(Stdio::null());
+    // On Linux a program just written out can be "busy" for a moment: another
+    // thread starting a process briefly holds a copy of the open file.
+    let mut tries = 0;
+    let out = loop {
+        match command.output() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 100 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            result => break result.map_err(fail)?,
+        }
+    };
     if !out.status.success() {
         return Err(fail(format!("{name} stopped with {}", out.status)));
     }
