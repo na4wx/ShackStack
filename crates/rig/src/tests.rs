@@ -314,3 +314,81 @@ fn classic_transmit_status_is_read_from_its_top_bit() {
 fn a_network_link_has_no_control_lines() {
     assert!(connect("tcp://127.0.0.1:1", 9600, Some((Line::Rts, ""))).is_err());
 }
+
+/// A radio whose reply loses its first byte on the first `damaged` asks of each query, as an FT-991A
+/// did on real hardware (`A014074000;` for `FA014074000;`). Like a serial port, an empty read times out.
+struct Lossy {
+    replies: Vec<(Vec<u8>, Vec<u8>)>,
+    damaged: usize,
+    asked: Vec<Vec<u8>>,
+    pending: VecDeque<u8>,
+}
+
+impl Lossy {
+    fn new(damaged: usize, replies: &[(&[u8], &[u8])]) -> Self {
+        let replies = replies.iter().map(|(q, r)| (q.to_vec(), r.to_vec())).collect();
+        Self { replies, damaged, asked: Vec::new(), pending: VecDeque::new() }
+    }
+}
+
+impl Read for Lossy {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let Some(next) = self.pending.pop_front() else {
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "Operation timed out"));
+        };
+        buf[0] = next;
+        Ok(1)
+    }
+}
+
+impl Write for Lossy {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let times = self.asked.iter().filter(|q| q.as_slice() == buf).count();
+        self.asked.push(buf.to_vec());
+        if let Some((_, reply)) = self.replies.iter().find(|(q, _)| q == buf) {
+            self.pending.extend(if times < self.damaged { &reply[1..] } else { &reply[..] });
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn yaesu_reply_that_lost_its_first_byte_is_asked_for_again() {
+    let mut radio = Lossy::new(1, &[(b"FA;", b"FA014074000;"), (b"MD0;", b"MD0C;")]);
+    assert_eq!(read(&mut radio, Protocol::Yaesu).unwrap(), reading(14_074_000, "PKTUSB", None));
+    let asked: Vec<&[u8]> = radio.asked.iter().map(Vec::as_slice).collect();
+    assert_eq!(
+        asked,
+        [&b"FA;"[..], b"FA;", b"MD0;", b"MD0;"],
+        "each query is repeated once, nothing else is sent"
+    );
+}
+
+#[test]
+fn yaesu_reply_that_always_arrives_damaged_gives_up_after_three_asks() {
+    let mut radio = Lossy::new(usize::MAX, &[(b"FA;", b"FA014074000;")]);
+    let error = read(&mut radio, Protocol::Yaesu).unwrap_err();
+    assert!(error.contains("kept arriving damaged") && error.contains("FA;"), "{error}");
+    assert_eq!(radio.asked.len(), 3, "three asks and no more");
+}
+
+#[test]
+fn yaesu_silent_radio_still_fails_without_repeating() {
+    let mut radio = Lossy::new(0, &[]);
+    let error = read(&mut radio, Protocol::Yaesu).unwrap_err();
+    assert!(error.contains("no reply from the radio"), "{error}");
+    assert_eq!(radio.asked.len(), 1, "silence is not a damaged reply");
+}
+
+#[test]
+fn only_a_reply_missing_its_start_counts_as_damaged() {
+    assert!(lost_its_start("A014074000", "FA"));
+    assert!(lost_its_start("D0C", "MD0"));
+    assert!(lost_its_start("0C", "MD0"));
+    assert!(!lost_its_start("", "FA"));
+    assert!(!lost_its_start("IF00014074000", "FA"), "another command's report is left alone");
+    assert!(!lost_its_start("FA014074000", "FA"), "an intact reply is not damaged");
+}

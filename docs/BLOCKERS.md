@@ -1,14 +1,14 @@
 # Blockers and unverified items
 
 Come back to these. "Blocked" needs something from the operator or outside this machine; "Not built" is
-remaining work with nothing in the way but effort. Last updated 2026-12-13.
+remaining work with nothing in the way but effort. Last updated 2026-12-15.
 
 ## Blocked
 | # | Item | Needs | What exists now |
 |---|---|---|---|
 | B1 | Keying a real transmitter | Operator bench test into a dummy load (docs/bench-checklist.md) | Audio output with CAT, RTS, DTR or VOX PTT, FT-817/857/897 included; tested only against simulations; no unlock step since 2026-12-13. Bench-check each, including the pulse when a port opens, VOX release (a delay over 3 s latches a fault) and FT-857 transmit status. A killed app cannot release PTT |
-| B2 | Live sound-card capture on real hardware | Operator to try an input and grant microphone access | Tested with a simulated card. 2026-12-14, Linux, FT-991A: the radio's USB hub was resetting the PCM2903B codec every few seconds (kernel `reset full-speed USB device`, hub error -71), so capture dropped after about 2 s. A dropped card is now reopened by id every 2 s; clean capture on a stable USB link is still unverified (the audio crate needs libasound2-dev to build here, so it was not rebuilt) |
-| B3 | Real radio CAT/CI-V | A radio and its serial cable | Own library `crates/rig`, written from the makers' command formats. 2026-12-14: read `FA;`/`ID;` from an FT-991A (CP2105 enhanced port, 9600, CAT RTS enable, PTT DAKY) only with RTS high, so Settings has "Radio needs RTS high", off by default and refused when RTS is the PTT line (not yet tried on the radio); other radios, CI-V and keying are still simulated only. Opening a serial port raises DTR/RTS inside the kernel `open()` (seen on CP210x), which some interfaces use as PTT: test on a dummy load first |
+| B2 | Live sound-card capture on real hardware | Operator to try an input and grant microphone access | Tested with a simulated card. 2026-12-14, Linux, FT-991A: the radio's USB hub was resetting the PCM2903B codec every few seconds (kernel `reset full-speed USB device`, hub error -71), so capture dropped after about 2 s. A dropped card is now reopened by id every 2 s; clean capture on a stable USB link is still unverified (the audio crate needs libasound2-dev to build here, so it was not rebuilt). 2026-12-15, Linux Mint 22 (kernel 6.14), FT-991A: the reset loop reproduced with plain `arecord` and no ShackStack running, and is the kernel `usbhid` driver on the codec's HID interface (08bb:29b3, class 03; unbinding it took resets from 8-12 a minute to 0, and `arecord` then captured 60 of 60 s). A system fault, not a ShackStack bug; fixed by keeping `usbhid` off that interface (udev rule). Why `usbhid` resets the device is not known. About 13 kernel `retire_capture_urb` frame-error summaries per minute of capture remain, cause unknown. Capture through ShackStack on the fixed link was started but the 30-minute run is not done |
+| B3 | Real radio CAT/CI-V | A radio and its serial cable | Own library `crates/rig`, written from the makers' command formats. 2026-12-14: read `FA;`/`ID;` from an FT-991A (CP2105 enhanced port, 9600, CAT RTS enable, PTT DAKY) only with RTS high, so Settings has "Radio needs RTS high", off by default and refused when RTS is the PTT line (tried 2026-12-15: it was not the whole story, see below); other radios, CI-V and keying are still simulated only. 2026-12-15, FT-991A, CP2105 enhanced port, 9600: CAT never connected with RTS high because the radio's reply often arrives without its first byte (`A014074000;` for `FA014074000;`), mostly after the line has sat idle; ShackStack threw the reply away, waited out the time-out and ended the link for good. Yaesu reads now ask again at once (3 tries). Confirmed: 14.074000 MHz, PKTUSB for 20 s through `shackstack-stationd`; the radio's own display was not compared yet. Why the byte is lost is not known (not `IGNPAR`, not CPU load, not the delay after open); Opening a serial port raises DTR/RTS inside the kernel `open()` (seen on CP210x), which some interfaces use as PTT: test on a dummy load first |
 | B4 | FT8/FT4 transmit interoperability | WSJT-X (`jt9`) as independent decoder (not installed) | Generated audio decodes with ft8_lib, the same library |
 | B5 | FT4 receive verification | Independent FT4 recordings | Self-consistency only |
 | B6 | PSK31/63 interoperability, varicode table | fldigi or other recordings | Table entered from the published alphabet, structurally checked only |
@@ -26,7 +26,7 @@ remaining work with nothing in the way but effort. Last updated 2026-12-13.
 | B18 | Linux and Windows on real machines | Someone to install and run them | CI builds and tests all three platforms (first green 2026-12-13); the Linux and Windows apps have never been opened by a person |
 | B19 | Offering source with releases | Where the operator will publish it | GPL-3.0-or-later chosen 2026-12-13; nothing published |
 | B20 | Full-screen toggle, native UI of the new screens | A person at the screen | Browser walkthrough passes; release app starts |
-| B21 | 30-minute and overnight soak, performance budgets | Time on target hardware | Not measured |
+| B21 | 30-minute and overnight soak, performance budgets | Time on target hardware | 2026-12-15, Pentium N3700 (4 cores, 1.6 GHz): live capture did not keep up in real time. The signal inspector's classifier resampled 6 s of audio every second, with a `sin` and `cos` per filter tap: 2.23 s of work per call, so audio was dropped (393,600 samples in 58 s on a release build). `resample` now keeps its weights (0.089 s per call, same output). The soak after the fix, with CAT and audio together for 30 minutes, is **not done**. The desktop app's CPU use, with and without Low power, is **not measured**. On this box `Xorg` and `xrdp` together use about one core with ShackStack not running |
 
 ## Not built
 - Modes: see docs/MODES.md. OFDM-3500, SCAMP OOK and SCAMP FSK fast did not decode their own signal reliably,
@@ -78,3 +78,10 @@ remaining work with nothing in the way but effort. Last updated 2026-12-13.
   digital voice. Speed on slower computers is unmeasured; the whisper.cpp build has not been run by a person on Linux or Windows.
 - Saved frequencies: recall tried only on a simulated radio. Split uses the repeater offset, so it stays on one
   band; cross-band and HF split are not supported.
+- Linux go box, FT-991A (2026-12-15): live signals have not been decoded (no antenna was connected), and the
+  waterfall, frequency and mode were not compared with the radio's display. Starting live audio on an earlier build
+  was followed by CAT reporting no reply; whether that was the overloaded engine or the shared USB link was not
+  separated. The `dropped_samples` counter adds 1 per lost sample on a buffer overflow but 1 per event on an
+  xrun, so it can understate loss. The audio input list shows the radio's codec as six entries with one name, all
+  flagged ambiguous, and the serial port list includes 32 empty `/dev/ttyS*` entries. The signal inspector builds a
+  new FFT planner on every classification.

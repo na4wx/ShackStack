@@ -219,7 +219,7 @@ pub fn read_ptt(port: &mut dyn Port, protocol: Protocol) -> Result<bool, String>
     let state = match protocol {
         Protocol::Kenwood | Protocol::KenwoodTs2000 | Protocol::Elecraft => read_kenwood(port)?.ptt,
         // On current Yaesu radios `TX;` is a query.
-        Protocol::Yaesu => Some(ascii(port, "TX;", "TX")? != "0"),
+        Protocol::Yaesu => Some(ascii_resync(port, "TX;", "TX")? != "0"),
         Protocol::CiV(address) => civ(port, address, &[0x1C, 0x00])?.and_then(|d| d.first().map(|&b| b != 0)),
         // Transmit status: the top bit is clear while transmitting.
         Protocol::YaesuClassic => {
@@ -255,23 +255,63 @@ pub(crate) fn classic(port: &mut dyn Port, command: [u8; 5]) -> Result<(), Strin
 /// Reads `;`-terminated replies until one starts with `prefix`, skipping
 /// unsolicited reports.
 fn ascii(port: &mut dyn Port, command: &str, prefix: &str) -> Result<String, String> {
-    send(port, command.as_bytes())?;
+    ask(port, command, prefix, false).map_err(|e| match e {
+        Asked::Damaged(text) | Asked::Failed(text) => text,
+    })
+}
+
+/// Times a query is put when each reply to it arrives with its first byte missing.
+const RESYNC_ASKS: u32 = 3;
+
+/// [`ascii`] for a query that is safe to repeat, on a radio whose reply sometimes loses its first
+/// byte (an FT-991A answering `FA;` with `A014074000;`, seen on real hardware after the line had sat
+/// idle). A reply that is plainly this query's answer without its first byte(s) is asked for again
+/// at once, when the line is still warm, instead of waiting out the time-out and dropping the link.
+fn ascii_resync(port: &mut dyn Port, command: &str, prefix: &str) -> Result<String, String> {
+    let mut damaged = String::new();
+    for _ in 0..RESYNC_ASKS {
+        match ask(port, command, prefix, true) {
+            Ok(rest) => return Ok(rest),
+            Err(Asked::Failed(e)) => return Err(e),
+            Err(Asked::Damaged(text)) => damaged = text,
+        }
+    }
+    Err(format!("the radio's reply to {command} kept arriving damaged ({damaged:?})"))
+}
+
+enum Asked {
+    /// An answer to the query with its first byte(s) missing: the damaged text.
+    Damaged(String),
+    Failed(String),
+}
+
+/// True for `text` that is `prefix` with at least its first byte missing, such as `A014074000` for `FA`.
+fn lost_its_start(text: &str, prefix: &str) -> bool {
+    (1..prefix.len()).any(|cut| prefix.get(cut..).is_some_and(|tail| text.starts_with(tail)))
+}
+
+fn ask(port: &mut dyn Port, command: &str, prefix: &str, resync: bool) -> Result<String, Asked> {
+    let fail = Asked::Failed;
+    send(port, command.as_bytes()).map_err(fail)?;
     let deadline = Instant::now() + TIMEOUT;
     let mut reply = Vec::new();
     loop {
-        match byte(port, deadline)? {
+        match byte(port, deadline).map_err(Asked::Failed)? {
             b';' => {
                 let text = String::from_utf8_lossy(&reply).trim().to_string();
                 if let Some(rest) = text.strip_prefix(prefix) {
                     return Ok(rest.to_string());
                 }
                 if text == "?" {
-                    return Err(format!("the radio rejected {command}"));
+                    return Err(Asked::Failed(format!("the radio rejected {command}")));
+                }
+                if resync && lost_its_start(&text, prefix) {
+                    return Err(Asked::Damaged(text));
                 }
                 reply.clear();
             }
             b if reply.len() < MAX_REPLY => reply.push(b),
-            _ => return Err("oversized reply from the radio".into()),
+            _ => return Err(Asked::Failed("oversized reply from the radio".into())),
         }
     }
 }
@@ -307,8 +347,8 @@ fn read_kenwood(port: &mut dyn Port) -> Result<Reading, String> {
 }
 
 fn read_yaesu(port: &mut dyn Port) -> Result<Reading, String> {
-    let dial_hz = number(&ascii(port, "FA;", "FA")?)?;
-    let mode = match ascii(port, "MD0;", "MD0")?.as_str() {
+    let dial_hz = number(&ascii_resync(port, "FA;", "FA")?)?;
+    let mode = match ascii_resync(port, "MD0;", "MD0")?.as_str() {
         "1" => "LSB",
         "2" => "USB",
         "3" => "CW",

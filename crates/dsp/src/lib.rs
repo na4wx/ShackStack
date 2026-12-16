@@ -165,8 +165,78 @@ impl Linear {
     }
 }
 
+/// Most distinct fractional positions whose filter weights [`resample`] keeps; more than this
+/// (an odd rate pair) is done directly.
+const MAX_PHASES: u64 = 4096;
+
+fn gcd(a: u32, b: u32) -> u32 {
+    if b == 0 {
+        a
+    } else {
+        gcd(b, a % b)
+    }
+}
+
 /// Windowed-sinc low-pass and rate change, without non-finite values.
+///
+/// An output sample falls at a fixed fractional position between input samples, and for a rate pair
+/// such as 48000 to 12000 (4 to 1) only a few such positions ever occur. The filter weights for each
+/// are worked out once instead of for every output sample: the `sin` and `cos` per tap were the whole
+/// cost, over a second of work for every second of audio on a 1.6 GHz CPU.
 pub fn resample(input: &[f32], from: u32, to: u32, cutoff_hz: f64) -> Vec<f32> {
+    const CROSSINGS: f64 = 16.0;
+    if from == 0 || to == 0 {
+        return Vec::new();
+    }
+    let divisor = gcd(from, to);
+    let (num, den) = (u64::from(from / divisor), u64::from(to / divisor));
+    if den > MAX_PHASES {
+        return resample_direct(input, from, to, cutoff_hz);
+    }
+    let cutoff = cutoff_hz / f64::from(from); // cycles per input sample
+    let half = CROSSINGS / (2.0 * cutoff);
+    let reach = half.ceil() as i64 + 1;
+    let length = (input.len() as u64 * den / num) as usize;
+    // The weights for the taps from `-reach` to `reach` around the sample just before the output.
+    let weights = |phase: u64| -> Vec<f64> {
+        let fraction = phase as f64 / den as f64;
+        (-reach..=reach)
+            .map(|tap| {
+                let x = tap as f64 - fraction;
+                if x.abs() >= half {
+                    return 0.0;
+                }
+                let a = std::f64::consts::TAU * cutoff * x;
+                let sinc = if a.abs() < 1e-9 { 1.0 } else { a.sin() / a };
+                let window = 0.5 + 0.5 * (std::f64::consts::PI * x / half).cos();
+                2.0 * cutoff * sinc * window
+            })
+            .collect()
+    };
+    let mut kept: Vec<Option<Vec<f64>>> = vec![None; den as usize];
+    (0..length)
+        .map(|n| {
+            let at = n as u64 * num; // in 1/den of an input sample
+            let centre = (at / den) as i64;
+            let phase = (at % den) as usize;
+            let weights = kept[phase].get_or_insert_with(|| weights(phase as u64));
+            let mut sum = 0.0;
+            for (tap, &weight) in (-reach..=reach).zip(weights.iter()) {
+                let Some(&v) = usize::try_from(centre + tap).ok().and_then(|k| input.get(k)) else {
+                    continue;
+                };
+                if weight != 0.0 && v.is_finite() {
+                    sum += f64::from(v) * weight;
+                }
+            }
+            sum as f32
+        })
+        .collect()
+}
+
+/// [`resample`] with the weights worked out afresh for every output sample: the reference, and the
+/// way for rate pairs with too many distinct positions to keep.
+fn resample_direct(input: &[f32], from: u32, to: u32, cutoff_hz: f64) -> Vec<f32> {
     const CROSSINGS: f64 = 16.0;
     let step = f64::from(from) / f64::from(to);
     let cutoff = cutoff_hz / f64::from(from); // cycles per input sample
@@ -270,5 +340,63 @@ mod linear_tests {
         let joined: Vec<f32> = input.chunks(13).flat_map(|c| pieces.push(c)).collect();
         assert_eq!(whole, joined);
         assert!((whole.len() as i64 - 480).abs() <= 1);
+    }
+}
+
+#[cfg(test)]
+mod resample_tests {
+    use super::{resample, resample_direct};
+
+    /// A repeatable mix of tones and noise, with a few non-finite samples to be ignored.
+    fn signal(len: usize) -> Vec<f32> {
+        let mut seed = 12_345u32;
+        let mut v: Vec<f32> = (0..len)
+            .map(|i| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let noise = (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5;
+                0.4 * (i as f32 * 0.07).sin() + 0.2 * (i as f32 * 0.9).cos() + 0.1 * noise
+            })
+            .collect();
+        for at in [3, len / 2, len - 2] {
+            v[at] = if at % 2 == 0 { f32::NAN } else { f32::INFINITY };
+        }
+        v
+    }
+
+    #[test]
+    fn the_kept_weights_give_the_same_output_as_working_them_out_each_time() {
+        for (from, to, cutoff) in [
+            (48_000, 12_000, 5_000.0),  // the classifier: one position
+            (44_100, 12_000, 5_000.0),  // 147 to 40: many positions
+            (48_000, 8_000, 3_600.0),   // 6 to 1
+            (12_000, 48_000, 5_400.0),  // upsampling, 1 to 4
+            (44_100, 48_000, 19_845.0), // playback: 147 to 160
+            (16_000, 12_000, 5_400.0),  // 4 to 3
+        ] {
+            let input = signal(9_000);
+            let kept = resample(&input, from, to, cutoff);
+            let direct = resample_direct(&input, from, to, cutoff);
+            assert_eq!(kept.len(), direct.len(), "{from} to {to}: length");
+            let worst = kept.iter().zip(&direct).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+            assert!(worst < 1e-5, "{from} to {to}: largest difference {worst}");
+            assert!(kept.iter().all(|v| v.is_finite()), "{from} to {to}: non-finite output");
+        }
+    }
+
+    #[test]
+    fn a_rate_pair_with_too_many_positions_is_still_resampled() {
+        // 44101 to 12000 shares no factor, so it has more positions than are kept.
+        let input = signal(3_000);
+        assert_eq!(
+            resample(&input, 44_101, 12_000, 5_000.0),
+            resample_direct(&input, 44_101, 12_000, 5_000.0)
+        );
+    }
+
+    #[test]
+    fn no_rate_gives_no_samples() {
+        assert!(resample(&signal(100), 0, 12_000, 5_000.0).is_empty());
+        assert!(resample(&signal(100), 48_000, 0, 5_000.0).is_empty());
+        assert!(resample(&[], 48_000, 12_000, 5_000.0).is_empty());
     }
 }
