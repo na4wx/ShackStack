@@ -320,14 +320,22 @@ fn a_network_link_has_no_control_lines() {
 struct Lossy {
     replies: Vec<(Vec<u8>, Vec<u8>)>,
     damaged: usize,
+    /// Which byte of a damaged reply goes missing.
+    lose: usize,
+    /// The one query whose replies are damaged; all of them when `None`.
+    only: Option<&'static [u8]>,
     asked: Vec<Vec<u8>>,
     pending: VecDeque<u8>,
 }
 
 impl Lossy {
     fn new(damaged: usize, replies: &[(&[u8], &[u8])]) -> Self {
+        Self::losing(0, damaged, replies)
+    }
+
+    fn losing(lose: usize, damaged: usize, replies: &[(&[u8], &[u8])]) -> Self {
         let replies = replies.iter().map(|(q, r)| (q.to_vec(), r.to_vec())).collect();
-        Self { replies, damaged, asked: Vec::new(), pending: VecDeque::new() }
+        Self { replies, damaged, lose, only: None, asked: Vec::new(), pending: VecDeque::new() }
     }
 }
 
@@ -346,7 +354,11 @@ impl Write for Lossy {
         let times = self.asked.iter().filter(|q| q.as_slice() == buf).count();
         self.asked.push(buf.to_vec());
         if let Some((_, reply)) = self.replies.iter().find(|(q, _)| q == buf) {
-            self.pending.extend(if times < self.damaged { &reply[1..] } else { &reply[..] });
+            let mut reply = reply.clone();
+            if times < self.damaged && self.only.is_none_or(|q| q == buf) {
+                reply.remove(self.lose);
+            }
+            self.pending.extend(reply);
         }
         Ok(buf.len())
     }
@@ -391,4 +403,33 @@ fn only_a_reply_missing_its_start_counts_as_damaged() {
     assert!(!lost_its_start("", "FA"));
     assert!(!lost_its_start("IF00014074000", "FA"), "another command's report is left alone");
     assert!(!lost_its_start("FA014074000", "FA"), "an intact reply is not damaged");
+}
+
+#[test]
+fn yaesu_reply_missing_a_digit_is_not_taken_for_a_frequency() {
+    // 7.030 MHz is `FA007030000;`; with a digit gone it would read as 703 kHz.
+    for lose in [2, 5, 8, 11] {
+        let mut radio = Lossy::losing(lose, 1, &[(b"FA;", b"FA007030000;"), (b"MD0;", b"MD0C;")]);
+        radio.only = Some(b"FA;");
+        assert_eq!(
+            read(&mut radio, Protocol::Yaesu).unwrap(),
+            reading(7_030_000, "PKTUSB", None),
+            "byte {lose}"
+        );
+        assert_eq!(radio.asked[..2], [b"FA;".to_vec(), b"FA;".to_vec()], "byte {lose}: asked again");
+    }
+}
+
+#[test]
+fn yaesu_reply_with_a_byte_too_many_is_asked_for_again() {
+    let mut radio = Lossy::new(0, &[(b"FA;", b"FA0070300000;"), (b"MD0;", b"MD0C;")]);
+    let error = read(&mut radio, Protocol::Yaesu).unwrap_err();
+    assert!(error.contains("kept arriving damaged"), "{error}");
+    assert_eq!(radio.asked.len(), 3);
+}
+
+#[test]
+fn yaesu_reply_that_always_loses_a_digit_never_gives_a_wrong_frequency() {
+    let mut radio = Lossy::losing(6, usize::MAX, &[(b"FA;", b"FA007030000;")]);
+    assert!(read(&mut radio, Protocol::Yaesu).is_err());
 }

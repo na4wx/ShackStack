@@ -11,6 +11,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const POLL: Duration = Duration::from_millis(500);
+/// Polls in a row a radio may miss, after answering, before the link is given up. A radio sharing a USB
+/// link with a sound card was seen to miss one poll in a few hundred; ending the link for that left
+/// CAT dead until the operator reconnected.
+const MAX_MISSED: u32 = 3;
 const REPLY: Duration = Duration::from_secs(5);
 /// Longest the thread leaves the radio keyed, whatever else happens.
 const MAX_KEYED: Duration = Duration::from_secs(crate::tx::MAX_TX_S as u64 + 3);
@@ -213,17 +217,34 @@ fn serve(
         (PttMethod::Line(_), None) => Keying::Closed,
     };
     let mut keyed: Option<Instant> = None;
+    let mut missed = 0;
+    let mut previous: Option<RigStatus> = None;
     let outcome = loop {
         let status = match shackstack_rig::read(port.as_mut(), protocol) {
-            Ok(reading) => RigStatus {
-                connected: true,
-                dial_hz: Some(reading.dial_hz),
-                mode: Some(reading.mode),
-                ptt: reading.ptt,
-                error: None,
+            Ok(reading) => {
+                missed = 0;
+                RigStatus {
+                    connected: true,
+                    dial_hz: Some(reading.dial_hz),
+                    mode: Some(reading.mode),
+                    ptt: reading.ptt,
+                    error: None,
+                }
+            }
+            // One missed poll is not a lost radio. Only a radio that has answered, that is not (and was
+            // not last heard) transmitting, and only for a silent or garbled reply: a closed connection
+            // or a refused command ends the link at once, as does a transmitting radio gone quiet.
+            Err(e) => match &previous {
+                Some(last)
+                    if missed < MAX_MISSED && keyed.is_none() && last.ptt != Some(true) && transient(&e) =>
+                {
+                    missed += 1;
+                    last.clone()
+                }
+                _ => break Err(e),
             },
-            Err(e) => break Err(e),
         };
+        previous = Some(status.clone());
         if lock(fitted).watch {
             use shackstack_rig::accessory as acc;
             // A radio that will not say leaves the value unknown.
@@ -313,6 +334,11 @@ fn serve(
     outcome
 }
 
+/// A read that failed for want of an answer, which may come on the next poll.
+fn transient(error: &str) -> bool {
+    error.starts_with("no reply from the radio") || error.contains("kept arriving damaged")
+}
+
 pub(crate) struct RigLink {
     updates: Receiver<RigStatus>,
     requests: Sender<Request>,
@@ -389,5 +415,122 @@ impl RigLink {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::VecDeque;
+    use std::io::{Error, ErrorKind, Read, Write};
+    use std::sync::atomic::AtomicUsize;
+
+    /// A Yaesu answering `FA;` and `MD0;`. Polls (counted from 0) in `silent` get no answer, as a
+    /// serial port that times out; from `closes_at` on the connection is closed.
+    struct Radio {
+        polls: Arc<AtomicUsize>,
+        silent: std::ops::Range<usize>,
+        closes_at: usize,
+        queued: VecDeque<u8>,
+        mute: bool,
+    }
+
+    impl Read for Radio {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            if self.polls.load(Ordering::SeqCst) > self.closes_at {
+                return Ok(0);
+            }
+            match self.queued.pop_front() {
+                Some(b) => {
+                    out[0] = b;
+                    Ok(1)
+                }
+                None => Err(Error::new(ErrorKind::TimedOut, "Operation timed out")),
+            }
+        }
+    }
+
+    impl Write for Radio {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            match data {
+                b"FA;" => {
+                    let n = self.polls.fetch_add(1, Ordering::SeqCst);
+                    self.mute = self.silent.contains(&n);
+                    if !self.mute {
+                        self.queued.extend(b"FA014074000;");
+                    }
+                }
+                b"MD0;" if !self.mute => self.queued.extend(b"MD0C;"),
+                _ => {}
+            }
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Starts a link to a simulated radio and watches it for `seconds`: the polls it saw, whether it
+    /// ever reported itself disconnected after it first connected, and the last status.
+    fn watch(silent: std::ops::Range<usize>, closes_at: usize, seconds: u64) -> (usize, bool, RigStatus) {
+        let polls = Arc::new(AtomicUsize::new(0));
+        let counter = polls.clone();
+        let opener: RigOpener = Arc::new(move |_, _, _, _| {
+            let radio = Radio {
+                polls: counter.clone(),
+                silent: silent.clone(),
+                closes_at,
+                queued: VecDeque::new(),
+                mute: false,
+            };
+            Ok((Box::new(radio) as Box<dyn shackstack_rig::Port>, None))
+        });
+        let setup = Setup {
+            address: "simulated".into(),
+            baud: 9600,
+            ptt: PttMethod::Cat,
+            ptt_port: String::new(),
+            rts_high: true,
+            open_line: false,
+        };
+        let mut link = RigLink::start("yaesu", setup, opener, Arc::new(AtomicBool::new(false))).unwrap();
+        let (mut was_up, mut dropped) = (false, false);
+        let end = Instant::now() + Duration::from_secs(seconds);
+        while Instant::now() < end {
+            link.poll();
+            was_up |= link.status.connected;
+            dropped |= was_up && !link.status.connected;
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        link.poll();
+        (polls.load(Ordering::SeqCst), dropped, link.status.clone())
+    }
+
+    #[test]
+    fn one_missed_poll_does_not_end_the_link() {
+        let (polls, dropped, status) = watch(2..3, usize::MAX, 3);
+        assert!(polls >= 5, "only {polls} polls");
+        assert!(!dropped, "the link was reported lost");
+        assert!(status.connected && status.dial_hz == Some(14_074_000), "{status:?}");
+    }
+
+    #[test]
+    fn a_radio_that_stays_quiet_is_given_up_after_a_few_missed_polls() {
+        let (polls, _, status) = watch(2..usize::MAX, usize::MAX, 4);
+        assert!(!status.connected, "{status:?}");
+        assert!(status.error.as_deref().is_some_and(|e| e.contains("no reply from the radio")), "{status:?}");
+        assert_eq!(
+            polls,
+            2 + MAX_MISSED as usize + 1,
+            "two answered, then three tolerated, then the fourth ends it"
+        );
+    }
+
+    #[test]
+    fn a_closed_connection_ends_the_link_at_once() {
+        let (polls, _, status) = watch(usize::MAX..usize::MAX, 1, 2);
+        assert!(!status.connected, "{status:?}");
+        assert!(status.error.as_deref().is_some_and(|e| e.contains("closed")), "{status:?}");
+        assert_eq!(polls, 2, "one answered, the second found it closed: no missed poll is put up with");
     }
 }

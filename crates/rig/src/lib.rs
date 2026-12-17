@@ -219,7 +219,7 @@ pub fn read_ptt(port: &mut dyn Port, protocol: Protocol) -> Result<bool, String>
     let state = match protocol {
         Protocol::Kenwood | Protocol::KenwoodTs2000 | Protocol::Elecraft => read_kenwood(port)?.ptt,
         // On current Yaesu radios `TX;` is a query.
-        Protocol::Yaesu => Some(ascii_resync(port, "TX;", "TX")? != "0"),
+        Protocol::Yaesu => Some(ascii_resync(port, "TX;", "TX", 1)? != "0"),
         Protocol::CiV(address) => civ(port, address, &[0x1C, 0x00])?.and_then(|d| d.first().map(|&b| b != 0)),
         // Transmit status: the top bit is clear while transmitting.
         Protocol::YaesuClassic => {
@@ -255,7 +255,7 @@ pub(crate) fn classic(port: &mut dyn Port, command: [u8; 5]) -> Result<(), Strin
 /// Reads `;`-terminated replies until one starts with `prefix`, skipping
 /// unsolicited reports.
 fn ascii(port: &mut dyn Port, command: &str, prefix: &str) -> Result<String, String> {
-    ask(port, command, prefix, false).map_err(|e| match e {
+    ask(port, command, prefix, None).map_err(|e| match e {
         Asked::Damaged(text) | Asked::Failed(text) => text,
     })
 }
@@ -267,10 +267,14 @@ const RESYNC_ASKS: u32 = 3;
 /// byte (an FT-991A answering `FA;` with `A014074000;`, seen on real hardware after the line had sat
 /// idle). A reply that is plainly this query's answer without its first byte(s) is asked for again
 /// at once, when the line is still warm, instead of waiting out the time-out and dropping the link.
-fn ascii_resync(port: &mut dyn Port, command: &str, prefix: &str) -> Result<String, String> {
+///
+/// `len` is how long a good answer is after its prefix (`FA` carries exactly nine digits). A reply that
+/// is shorter or longer has lost, or gained, a byte somewhere and would otherwise be taken for a real
+/// value: `FA00703000;` for 7.030 MHz reads as 703 kHz.
+fn ascii_resync(port: &mut dyn Port, command: &str, prefix: &str, len: usize) -> Result<String, String> {
     let mut damaged = String::new();
     for _ in 0..RESYNC_ASKS {
-        match ask(port, command, prefix, true) {
+        match ask(port, command, prefix, Some(len)) {
             Ok(rest) => return Ok(rest),
             Err(Asked::Failed(e)) => return Err(e),
             Err(Asked::Damaged(text)) => damaged = text,
@@ -290,22 +294,33 @@ fn lost_its_start(text: &str, prefix: &str) -> bool {
     (1..prefix.len()).any(|cut| prefix.get(cut..).is_some_and(|tail| text.starts_with(tail)))
 }
 
-fn ask(port: &mut dyn Port, command: &str, prefix: &str, resync: bool) -> Result<String, Asked> {
+fn ask(port: &mut dyn Port, command: &str, prefix: &str, resync: Option<usize>) -> Result<String, Asked> {
     let fail = Asked::Failed;
     send(port, command.as_bytes()).map_err(fail)?;
     let deadline = Instant::now() + TIMEOUT;
     let mut reply = Vec::new();
     loop {
-        match byte(port, deadline).map_err(Asked::Failed)? {
+        let next = match byte(port, deadline) {
+            Ok(next) => next,
+            // Part of a reply and then nothing: its end was lost. Silence from the start is not that.
+            Err(_) if resync.is_some() && !reply.is_empty() => {
+                return Err(Asked::Damaged(String::from_utf8_lossy(&reply).into_owned()));
+            }
+            Err(e) => return Err(Asked::Failed(e)),
+        };
+        match next {
             b';' => {
                 let text = String::from_utf8_lossy(&reply).trim().to_string();
                 if let Some(rest) = text.strip_prefix(prefix) {
+                    if resync.is_some_and(|len| rest.len() != len) {
+                        return Err(Asked::Damaged(text));
+                    }
                     return Ok(rest.to_string());
                 }
                 if text == "?" {
                     return Err(Asked::Failed(format!("the radio rejected {command}")));
                 }
-                if resync && lost_its_start(&text, prefix) {
+                if resync.is_some() && lost_its_start(&text, prefix) {
                     return Err(Asked::Damaged(text));
                 }
                 reply.clear();
@@ -347,8 +362,8 @@ fn read_kenwood(port: &mut dyn Port) -> Result<Reading, String> {
 }
 
 fn read_yaesu(port: &mut dyn Port) -> Result<Reading, String> {
-    let dial_hz = number(&ascii_resync(port, "FA;", "FA")?)?;
-    let mode = match ascii_resync(port, "MD0;", "MD0")?.as_str() {
+    let dial_hz = number(&ascii_resync(port, "FA;", "FA", 9)?)?;
+    let mode = match ascii_resync(port, "MD0;", "MD0", 1)?.as_str() {
         "1" => "LSB",
         "2" => "USB",
         "3" => "CW",
