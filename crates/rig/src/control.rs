@@ -54,6 +54,21 @@ pub(crate) fn bcd(value: u64) -> u8 {
     (((value / 10) % 10) << 4) as u8 | (value % 10) as u8
 }
 
+/// Sets the mode and then the frequency, each read back. The mode goes first: a Yaesu FT-991A
+/// reports the dial 700 Hz higher in data and AM modes than in USB, so changing mode after the
+/// frequency left the dial 700 Hz off what was asked for (seen on real hardware).
+pub fn tune(
+    port: &mut dyn Port,
+    protocol: Protocol,
+    dial_hz: Option<u64>,
+    mode: Option<Mode>,
+) -> Result<(), String> {
+    if let Some(mode) = mode {
+        set_mode(port, protocol, mode)?;
+    }
+    dial_hz.map_or(Ok(()), |hz| set_frequency(port, protocol, hz))
+}
+
 pub fn set_frequency(port: &mut dyn Port, protocol: Protocol, hz: u64) -> Result<(), String> {
     match protocol {
         Protocol::CiV(address) => {

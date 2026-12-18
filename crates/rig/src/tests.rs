@@ -433,3 +433,62 @@ fn yaesu_reply_that_always_loses_a_digit_never_gives_a_wrong_frequency() {
     let mut radio = Lossy::losing(6, usize::MAX, &[(b"FA;", b"FA007030000;")]);
     assert!(read(&mut radio, Protocol::Yaesu).is_err());
 }
+
+/// A Yaesu that reports the dial 700 Hz above the carrier in data and AM modes, as an FT-991A did on
+/// real hardware: a mode change after setting the frequency moved the reported dial by 700 Hz.
+struct Shifting {
+    carrier: i64,
+    mode: char,
+    pending: VecDeque<u8>,
+}
+
+impl Shifting {
+    fn shift(mode: char) -> i64 {
+        if matches!(mode, 'C' | '8' | 'A' | '5') {
+            700
+        } else {
+            0
+        }
+    }
+}
+
+impl Read for Shifting {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let Some(next) = self.pending.pop_front() else {
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "Operation timed out"));
+        };
+        buf[0] = next;
+        Ok(1)
+    }
+}
+
+impl Write for Shifting {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let text = String::from_utf8_lossy(buf).into_owned();
+        if text == "FA;" {
+            self.pending.extend(format!("FA{:09};", self.carrier + Self::shift(self.mode)).bytes());
+        } else if text == "MD0;" {
+            self.pending.extend(format!("MD0{};", self.mode).bytes());
+        } else if let Some(hz) = text.strip_prefix("FA") {
+            self.carrier = hz.trim_end_matches(';').parse::<i64>().unwrap() - Self::shift(self.mode);
+        } else if let Some(code) = text.strip_prefix("MD0") {
+            self.mode = code.chars().next().unwrap();
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn tuning_to_a_new_mode_and_frequency_ends_on_the_frequency_asked_for() {
+    for (mode, name) in
+        [(control::Mode::Usb, "USB"), (control::Mode::DataUsb, "PKTUSB"), (control::Mode::Am, "AM")]
+    {
+        let mut radio = Shifting { carrier: 14_074_000, mode: '2', pending: VecDeque::new() };
+        control::tune(&mut radio, Protocol::Yaesu, Some(14_285_000), Some(mode)).unwrap();
+        let now = read(&mut radio, Protocol::Yaesu).unwrap();
+        assert_eq!((now.dial_hz, now.mode.as_str()), (14_285_000, name));
+    }
+}

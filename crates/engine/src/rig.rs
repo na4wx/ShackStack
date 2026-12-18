@@ -3,7 +3,7 @@
 //! the link fails or a transmission overruns.
 
 use shackstack_domain::protocol::RigStatus;
-use shackstack_rig::control::{set_frequency, set_mode, set_repeater, Mode, Repeater};
+use shackstack_rig::control::{set_repeater, tune, Mode, Repeater};
 use shackstack_rig::{Connection, ControlLine, Line, Port, Protocol};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -290,10 +290,7 @@ fn serve(
                     Err("the radio is transmitting".into())
                 } else {
                     match op {
-                        Op::Tune { dial_hz, mode } => dial_hz
-                            .map_or(Ok(()), |hz| set_frequency(port, protocol, hz))
-                            .and_then(|()| mode.map_or(Ok(()), |m| set_mode(port, protocol, m)))
-                            .map(|()| None),
+                        Op::Tune { dial_hz, mode } => tune(port, protocol, dial_hz, mode).map(|()| None),
                         Op::Repeater(r) => set_repeater(port, protocol, &r),
                         Op::Antenna(n) => {
                             let done = shackstack_rig::accessory::set_antenna(port, protocol, n);
@@ -374,6 +371,11 @@ impl RigLink {
         });
         let status = RigStatus::lost("connecting".into());
         Ok(Self { updates, requests, lost, status, can_key, protocol, fitted })
+    }
+
+    /// Whether the link's thread has stopped for good, as when its port went away.
+    pub fn ended(&self) -> bool {
+        self.lost.lock().is_ok_and(|slot| slot.is_some())
     }
 
     pub fn ptt(&self) -> Ptt {

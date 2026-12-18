@@ -333,6 +333,60 @@ fn losing_the_radio_link_latches_a_fault_that_says_so() {
     assert!(b.arm().is_err(), "latched until restart");
 }
 
+/// Ticks the station for `seconds` of real time.
+fn idle(b: &mut Bench, seconds: u64) {
+    let end = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < end {
+        b.station.tick(0.0);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_radio_whose_link_drops_is_connected_again_by_itself() {
+    let mut b = bench("reconnect");
+    b.world.lock().unwrap().link.take().unwrap().shutdown(Shutdown::Both).unwrap();
+    b.until("lost", |s, _| s.rig.as_ref().is_some_and(|r| !r.connected));
+    b.until("connected again", |s, w| s.rig.as_ref().is_some_and(|r| r.connected) && w.link.is_some());
+    assert!(!b.keyed() && b.commands().iter().all(|c| c != "TX1"), "nothing was keyed");
+}
+
+#[test]
+fn a_radio_that_was_disconnected_on_purpose_is_left_alone() {
+    let mut b = bench("reconnect-off");
+    let link = b.world.lock().unwrap().link.take().unwrap();
+    b.station.handle(Command::DisconnectRig).unwrap();
+    let _ = link.shutdown(Shutdown::Both);
+    idle(&mut b, 4);
+    assert!(b.world.lock().unwrap().link.is_none(), "it connected again");
+    assert!(b.station.snapshot(0).rig.is_none());
+}
+
+#[test]
+fn a_radio_lost_while_transmitting_is_not_reconnected_by_itself() {
+    let mut b = bench("reconnect-tx");
+    b.key_up();
+    b.world.lock().unwrap().link.take().unwrap().shutdown(Shutdown::Both).unwrap();
+    b.until("fault", |s, _| s.tx.state == TxState::Fault);
+    idle(&mut b, 4);
+    assert!(b.world.lock().unwrap().link.is_none(), "it connected again after a transmit fault");
+    assert!(b.arm().is_err(), "still latched");
+}
+
+#[test]
+fn a_connection_that_never_worked_is_not_retried() {
+    let mut b = bench("reconnect-never");
+    let opens = Arc::new(Mutex::new(0));
+    let count = opens.clone();
+    b.station.set_rig_opener(Arc::new(move |_, _, _, _| {
+        *count.lock().unwrap() += 1;
+        Err("no such port".into())
+    }));
+    b.station.handle(connect("kenwood", "/dev/ttyUSB-none".into(), "cat")).unwrap();
+    idle(&mut b, 5);
+    assert_eq!(*opens.lock().unwrap(), 1, "tried again though it never answered");
+}
+
 fn voice(tag: &str) -> Bench {
     let mut b = bench(tag);
     b.station.handle(Command::SelectModule { id: "shackstack.mode.usb".into() }).unwrap();

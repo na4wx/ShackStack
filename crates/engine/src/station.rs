@@ -21,6 +21,8 @@ const ROW_RATE: f64 = 30.0;
 const PREROLL_S: f64 = 8.0;
 /// Seconds between attempts to reopen a sound card that dropped out.
 const REOPEN_S: f64 = 2.0;
+/// Seconds between attempts to reconnect the radio after its link dropped out.
+const RECONNECT_S: u64 = 2;
 const BLOCK_S: f64 = 0.02;
 /// (file stem under the fixtures directory, label)
 const RECORDINGS: &[(&str, &str)] = &[
@@ -29,6 +31,16 @@ const RECORDINGS: &[(&str, &str)] = &[
     ("rtty-2125", "Explore an RTTY recording"),
     ("packet-1200", "Explore a packet recording"),
 ];
+
+#[derive(Clone)]
+struct RigArgs {
+    model: String,
+    address: String,
+    baud: u32,
+    ptt_method: String,
+    ptt_port: String,
+    rts_high: bool,
+}
 
 pub(crate) struct Active {
     pub(crate) id: String,
@@ -42,6 +54,12 @@ pub struct Station {
     pub(crate) audio: Option<Box<dyn AudioBackend>>,
     pub(crate) clock: UnixClock,
     pub(crate) rig: Option<RigLink>,
+    /// How the radio was last connected, to open it again if its link drops out. Cleared by an
+    /// explicit disconnect.
+    rig_args: Option<RigArgs>,
+    /// Whether that connection has ever answered; one that never did is not retried.
+    rig_was_up: bool,
+    rig_retry_at: Option<std::time::Instant>,
     pub(crate) opener: RigOpener,
     pub(crate) stop: crate::StopHandle,
     pub(crate) hand: Option<crate::hand_key::HandKey>,
@@ -112,6 +130,9 @@ impl Station {
             audio: None,
             clock: system_clock(),
             rig: None,
+            rig_args: None,
+            rig_was_up: false,
+            rig_retry_at: None,
             opener: crate::rig::system_opener(),
             stop: Default::default(),
             hand: None,
@@ -225,7 +246,10 @@ impl Station {
                 }
                 self.connect_rig(&model, address, baud, &ptt_method, ptt_port.trim(), rts_high)?;
             }
-            Command::DisconnectRig => self.drop_rig(),
+            Command::DisconnectRig => {
+                self.rig_args = None;
+                self.drop_rig();
+            }
             Command::ListAudioOutputs => {
                 let outputs = self.backend()?.outputs().map_err(|e| StationError::new("audio", e))?;
                 return Ok(Reply::AudioOutputs(outputs));
@@ -498,6 +522,7 @@ impl Station {
         self.poll_online();
         self.drain_parked();
         self.advance_source(elapsed_s);
+        self.reopen_rig();
         self.follow_sdr();
         self.drive_link();
         self.drive_tx();
@@ -506,6 +531,46 @@ impl Station {
         self.pump_memory();
         self.poll_transcription();
         self.drive_hand_key();
+    }
+
+    /// A radio whose link dropped out (a USB cable pulled, say) is reconnected the way it was, as a
+    /// sound card is. Only a connection that had answered is retried, never after an explicit
+    /// disconnect, and not once transmitting has been armed or has faulted: then a person decides.
+    fn reopen_rig(&mut self) {
+        let Some(rig) = self.rig.as_ref() else { return };
+        if rig.status.connected {
+            (self.rig_was_up, self.rig_retry_at) = (true, None);
+            return;
+        }
+        let may_retry = self.rig_was_up
+            && rig.ended()
+            && !self.tx.status().radiates
+            && !matches!(
+                self.tx.state(),
+                TxState::Fault | TxState::Armed | TxState::Scheduled | TxState::Transmitting
+            );
+        let Some(args) = self.rig_args.clone().filter(|_| may_retry) else { return };
+        let now = std::time::Instant::now();
+        match self.rig_retry_at {
+            Some(at) if now < at => return,
+            None => {
+                let why = rig.status.error.clone().unwrap_or_else(|| "no answer".into());
+                self.notice = Some(format!(
+                    "Radio link lost: {why}. Trying the same port again every {RECONNECT_S} s."
+                ));
+            }
+            Some(_) => {}
+        }
+        let _ = self.connect_rig(
+            &args.model,
+            &args.address,
+            args.baud,
+            &args.ptt_method,
+            &args.ptt_port,
+            args.rts_high,
+        );
+        (self.rig_was_up, self.rig_retry_at) =
+            (true, Some(now + std::time::Duration::from_secs(RECONNECT_S)));
     }
 
     /// Carries out a STOP pressed through a [`crate::StopHandle`].
@@ -864,6 +929,15 @@ impl Station {
         let link = RigLink::start(model, setup, self.opener.clone(), self.stop.flag()).map_err(fail)?;
         self.stop.watch_rig(Some(link.ptt()));
         self.rig = Some(link);
+        self.rig_args = Some(RigArgs {
+            model: model.into(),
+            address: address.into(),
+            baud,
+            ptt_method: ptt_method.into(),
+            ptt_port: ptt_port.into(),
+            rts_high,
+        });
+        (self.rig_was_up, self.rig_retry_at) = (false, None);
         if line && !open_line {
             self.notice = Some("The PTT line was left closed: this host cannot transmit.".into());
         }
