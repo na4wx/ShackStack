@@ -27,6 +27,16 @@ export async function useThisComputer(): Promise<void> {
   station = null;
 }
 
+/**
+ * A unique id for each request. `crypto.randomUUID` exists only on https or localhost, and the
+ * station is reached over plain http from other computers, so fall back to random bytes.
+ */
+function requestId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /** Set after sign-in when the service requires tokens; kept for this tab only. */
 function headers(): Record<string, string> {
   const token = sessionStorage.getItem("shackstackToken");
@@ -34,7 +44,7 @@ function headers(): Record<string, string> {
     "content-type": "application/json",
     "x-shackstack-client": "web",
     // Lets the service reject a request that is delivered twice.
-    "x-shackstack-request-id": crypto.randomUUID(),
+    "x-shackstack-request-id": requestId(),
     ...(token ? { authorization: `Bearer ${token}` } : {}),
   };
 }
