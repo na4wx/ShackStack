@@ -54,10 +54,11 @@ With the station elsewhere, "Your audio" in Settings > Audio lists *this* comput
 
 ### Transmitting from another computer
 Off by default: the service cannot key the radio, and talking goes to a test file. The operator at the station
-turns it on by starting the service with `--allow-radio-transmit` (it refuses without access tokens). Then an
-administrator holding transmit control can arm the radio from a window, exactly as at the station. The radio's own
-audio is a device on the station; the virtual headset and microphone can never be chosen as the radio or as a
-receive input.
+turns it on by starting the service with the flag **`--allow-radio-transmit`**. It refuses to start with the
+flag if no access tokens exist (`add-token`), so it is never open to everyone. Then an administrator holding
+transmit control can arm the radio from a window, exactly as at the station. The radio's own audio is a device on
+the station; the virtual headset and microphone can never be chosen as the radio or as a receive input. STOP works
+for every role.
 
 - An administrator has to connect the radio and choose its audio input. After that, an operator holding transmit
   control can send typed and timed modes; voice needs an administrator.
@@ -65,12 +66,21 @@ receive input.
   from the other one and stops their transmission.
 - If the connection is lost, control lapses after 30 s and the station stops transmitting.
 - The connection is not encrypted. Anyone who captures a token can key your radio, so use an SSH tunnel or a VPN.
+- Anyone who can sign in as an administrator can put a signal on the air under the station's licence, so give
+  administrator tokens only to licensed operators you trust.
 - You are responsible for what an unattended station sends. This has only keyed a simulated radio.
 
 ## Starting at boot (Linux)
 A system unit running as the operator's account, with the `audio` and `dialout` groups, that starts
 `shackstack-stationd --listen <address>:14747 --web apps/desktop/dist`. The service does not remember the radio or
 audio choice: after a restart, connect them again from the window.
+
+Ready-made files are in `deploy/systemd/`: the unit `shackstack-stationd.service` and a launcher
+`shackstack-stationd-run`, which finds the wired address and passes the flags in the unit's
+`SHACKSTACK_STATIOND_ARGS` variable to the service. Copy both (edit `YOUR_USER`, the interface name in the
+launcher, and `SHACKSTACK_DIR` if the checkout is not in your home folder), then
+`sudo systemctl daemon-reload && sudo systemctl enable --now shackstack-stationd`. The unit as shipped has
+`Environment=SHACKSTACK_STATIOND_ARGS=--allow-radio-transmit`; delete that line for a receive-only station.
 
 ## Rules
 - Roles: viewer (look, listen, STOP TX), operator (receive, log, listen to the headset, transmit with the lease), administrator (everything, including voice and arming the radio when the service allows it).
