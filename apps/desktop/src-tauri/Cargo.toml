@@ -16,3 +16,4 @@ shackstack-plugins.workspace = true
 shackstack-audio.workspace = true
 shackstack-builtins.workspace = true
 shackstack-domain.workspace = true
+serde.workspace = true

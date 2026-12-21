@@ -153,3 +153,52 @@ fn every_request_has_its_own_id() {
     let ids: std::collections::HashSet<String> = (0..1000).map(|_| request_id()).collect();
     assert_eq!(ids.len(), 1000);
 }
+
+#[test]
+fn received_audio_is_decoded_with_its_rate_and_position() {
+    let mut body = Vec::new();
+    body.extend(12_000u32.to_le_bytes());
+    body.extend(3u32.to_le_bytes());
+    body.extend(7_000u64.to_le_bytes());
+    body.extend([0i16, 16384, -32768].iter().flat_map(|v| v.to_le_bytes()));
+    let (address, seen) = serve(http("200 OK", &format!("content-length: {}\r\n", body.len()), &body));
+    let (rate, first, samples) = remote(&address, "t").audio(6_000).unwrap();
+    assert_eq!((rate, first), (12_000, 7_000));
+    assert_eq!(samples, [0.0, 0.5, -1.0]);
+    assert!(seen.recv().unwrap().starts_with("GET /api/audio?from=6000 HTTP/1.1\r\n"));
+
+    // A reply that is cut short is an error, not silence.
+    let (address, _) = serve(http("200 OK", "content-length: 10\r\n", &body[..10]));
+    assert_eq!(remote(&address, "t").audio(0).unwrap_err().code, "reply");
+}
+
+#[test]
+fn microphone_audio_goes_as_sixteen_bit_pcm_and_says_whether_it_was_wanted() {
+    let (address, seen) = serve(http("200 OK", "content-length: 4\r\n", b"true"));
+    assert!(remote(&address, "t").mic(48_000, &[0.0, 0.5, -1.0, 2.0]).unwrap());
+    let request = seen.recv().unwrap();
+    assert!(request.starts_with("POST /api/mic?rate=48000 HTTP/1.1\r\n"), "{request}");
+    assert!(request.to_ascii_lowercase().contains("content-length: 8\r\n"));
+    assert!(request.to_ascii_lowercase().contains("content-type: application/octet-stream"));
+
+    let (address, _) = serve(http("200 OK", "content-length: 5\r\n", b"false"));
+    assert!(!remote(&address, "t").mic(48_000, &[0.0]).unwrap());
+
+    let body = br#"{"code":"lease_required","message":"Take transmit control first."}"#;
+    let (address, _) = serve(http("409 Conflict", &format!("content-length: {}\r\n", body.len()), body));
+    assert_eq!(remote(&address, "t").mic(48_000, &[0.0]).unwrap_err().code, "lease_required");
+}
+
+#[test]
+fn transmit_control_is_taken_and_given_up_by_posting_true_or_false() {
+    let (address, seen) = serve(http("200 OK", "content-length: 6\r\n", b"\"them\""));
+    assert_eq!(remote(&address, "t").lease(true).unwrap().as_deref(), Some("them"));
+    let request = seen.recv().unwrap();
+    assert!(
+        request.starts_with("POST /api/lease HTTP/1.1\r\n") && request.ends_with("\r\n\r\ntrue"),
+        "{request}"
+    );
+    let (address, seen) = serve(http("200 OK", "content-length: 4\r\n", b"null"));
+    assert_eq!(remote(&address, "t").lease(false).unwrap(), None);
+    assert!(seen.recv().unwrap().ends_with("\r\n\r\nfalse"));
+}

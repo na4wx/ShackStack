@@ -38,7 +38,7 @@ function requestId(): string {
 }
 
 /** Set after sign-in when the service requires tokens; kept for this tab only. */
-function headers(): Record<string, string> {
+export function headers(): Record<string, string> {
   const token = sessionStorage.getItem("shackstackToken");
   return {
     "content-type": "application/json",
@@ -55,18 +55,54 @@ export async function lease(take: boolean): Promise<string | null> {
   return res.json();
 }
 
+let lastAsked = 0;
+
+/**
+ * Ask for the token after a 401. The page sends several requests at once, so every one of them
+ * gets a 401 before anyone has answered: only the first asks, and the rest use its answer.
+ * Returns true when the request is worth sending again.
+ */
+function signIn(used: string | null): boolean {
+  const now = sessionStorage.getItem("shackstackToken");
+  if (now && now !== used) return true;
+  if (Date.now() - lastAsked < 2000) return false;
+  const token = window.prompt("Access token for this station:");
+  lastAsked = Date.now();
+  if (!token) return false;
+  sessionStorage.setItem("shackstackToken", token.trim());
+  return true;
+}
+
+/**
+ * Takes the transmit lease: one operator at a time may send from a station that is somewhere else.
+ * It lapses by itself when this window goes away.
+ */
+export async function takeControl(): Promise<void> {
+  if (desktop) await invoke("remote_lease", { take: true });
+  else await lease(true);
+}
+
+/** Sends a command; a screen that is not at the station takes transmit control first when asked to. */
 export async function send(command: Command): Promise<Reply> {
-  if (desktop) return invoke<Reply>("command", { command });
-  const res = await fetch("/api/command", { method: "POST", headers: headers(), body: JSON.stringify(command) });
-  if (res.ok) return res.json();
-  if (res.status === 401) {
-    const token = window.prompt("Access token for this station:");
-    if (token) sessionStorage.setItem("shackstackToken", token.trim());
+  try {
+    return await sendOnce(command);
+  } catch (e) {
+    const code = (e as Partial<StationError> | null)?.code;
+    if (code !== "lease_required" || local() || command.type === "stop_tx") throw e;
+    await takeControl();
+    return sendOnce(command);
   }
-  const error: StationError = await res
-    .json()
-    .catch(() => ({ code: "unreachable", message: "Station service is not reachable." }));
-  throw error;
+}
+
+async function sendOnce(command: Command): Promise<Reply> {
+  if (desktop) return invoke<Reply>("command", { command });
+  for (let again = true; ; again = false) {
+    const used = sessionStorage.getItem("shackstackToken");
+    const res = await fetch("/api/command", { method: "POST", headers: headers(), body: JSON.stringify(command) });
+    if (res.ok) return res.json();
+    if (res.status === 401 && again && signIn(used)) continue;
+    throw await res.json().catch(() => ({ code: "unreachable", message: "Station service is not reachable." }) as StationError);
+  }
 }
 
 export interface SpectrumFrame {

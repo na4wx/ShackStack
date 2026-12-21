@@ -3271,6 +3271,7 @@ dependencies = [
 name = "shackstack-desktop"
 version = "0.1.3"
 dependencies = [
+ "serde",
  "shackstack-audio",
  "shackstack-builtins",
  "shackstack-domain",

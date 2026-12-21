@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { local, message, send } from "./api";
+import { local, message, send, takeControl } from "./api";
+import { hereMic, REMOTE_MIC } from "./here";
 import { PREF, pref } from "./prefs";
 import { onControl, ordered, stopTx, typing, useControl } from "./controls";
 import HandKey from "./HandKey";
@@ -28,6 +29,9 @@ interface Props {
 }
 
 /** The sending side of the operating screen, below what is received. */
+/** Key-down and key-up for a microphone that is not at the station must not overtake each other. */
+let talkJobs: Promise<unknown> = Promise.resolve();
+
 export default function Transmit({ snap, settings, change, run, theirs, setTheirs, setUpAudio }: Props) {
   const [text, setText] = useState("");
   const [macros, setMacros] = useState<Macro[]>([]);
@@ -50,7 +54,26 @@ export default function Transmit({ snap, settings, change, run, theirs, setTheir
 
   const talk = (on: boolean) => {
     setHolding(on);
-    void ordered(on ? { type: "talk_start", mic_id: mic } : { type: "talk_stop" }).catch(fail);
+    if (local()) {
+      void ordered(on ? { type: "talk_start", mic_id: mic } : { type: "talk_stop" }).catch(fail);
+      return;
+    }
+    // The microphone is on this computer, the radio is not: start sending it, then key; and the reverse.
+    const job = on
+      ? async () => {
+          await takeControl();
+          await hereMic(mic, true);
+          await send({ type: "talk_start", mic_id: REMOTE_MIC }).catch(async (e) => {
+            await hereMic(mic, false);
+            throw e;
+          });
+        }
+      : async () => {
+          await send({ type: "talk_stop" }).finally(() => hereMic(mic, false));
+        };
+    const next = talkJobs.catch(() => {}).then(job);
+    talkJobs = next;
+    next.catch(fail);
   };
   // The station releases the radio if these stop, so a frozen window cannot leave it keyed.
   useEffect(() => {
@@ -195,7 +218,7 @@ export default function Transmit({ snap, settings, change, run, theirs, setTheir
         </div>
       )}
 
-      {voice && <VoiceMemories ready={ready} mic={mic} generation={generation} />}
+      {voice && <VoiceMemories ready={ready} mic={local() ? mic : ""} generation={generation} />}
 
       {!picturesOnly && !digital && !voice && (
         <form className="row compose" onSubmit={(e) => {

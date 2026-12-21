@@ -24,6 +24,7 @@ mod profiles;
 mod radio;
 mod recorder;
 mod registry;
+pub mod remote_audio;
 mod rig;
 mod sdr;
 mod source;

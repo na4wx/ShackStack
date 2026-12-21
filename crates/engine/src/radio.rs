@@ -119,6 +119,9 @@ impl Station {
         level: f32,
     ) -> Result<(), StationError> {
         let chosen = output_id.filter(|id| !id.is_empty());
+        if chosen.as_deref().is_some_and(crate::remote_audio::is_remote_device) {
+            return Err(fail("The radio's audio is a device on this station, not the connecting computer."));
+        }
         if chosen.is_some() && !(0.01..=1.0).contains(&level) {
             return Err(fail("Audio level must be 1-100 %."));
         }
@@ -167,6 +170,9 @@ impl Station {
         }
         if !(0.01..=1.0).contains(&level) {
             return Err(fail("Audio level must be 1-100 %."));
+        }
+        if crate::remote_audio::is_remote_device(output_id) {
+            return Err(fail("The radio's audio is a device on this station, not the connecting computer."));
         }
         let mode_id = self
             .active

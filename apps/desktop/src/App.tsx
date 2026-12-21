@@ -5,6 +5,7 @@ import type { Command } from "../../../packages/contracts/generated/Command";
 import type { OutputEvent } from "../../../packages/contracts/generated/OutputEvent";
 import type { Snapshot } from "../../../packages/contracts/generated/Snapshot";
 import { desktop, local, message, send } from "./api";
+import { hereListen, REMOTE_HEADSET } from "./here";
 import { BRAND } from "./brand";
 import Icon from "./icons";
 import Logbook from "./Logbook";
@@ -204,6 +205,13 @@ export default function App() {
     const headset = pref(PREF.headset);
     if (local() && headset) void run({ type: "set_monitor", output_id: headset, volume: Number(pref(PREF.volume, "50")) / 100 });
   }, [snap, run]);
+  // A station that was restarted forgets who was listening; ask for the sound again.
+  const hearing = snap?.monitor_id;
+  useEffect(() => {
+    if (!snap || local()) return;
+    const headset = pref(PREF.headset);
+    if (headset && hearing !== REMOTE_HEADSET) void hereListen(headset, Number(pref(PREF.volume, "50")) / 100).catch(() => {});
+  }, [!!snap, hearing]);
   const chooseMode = (c: Command) => {
     if (c.type === "select_module") localStorage.setItem(PREF.mode, c.id);
     void run(c);
@@ -252,7 +260,7 @@ export default function App() {
   const muted = useRef(false);
   const listen = (volume: number) => {
     const headset = pref(PREF.headset);
-    if (headset) void run({ type: "set_monitor", output_id: headset, volume: volume / 100 });
+    if (headset) void run({ type: "set_monitor", output_id: local() ? headset : REMOTE_HEADSET, volume: volume / 100 });
   };
   useControl(({ action, amount }) => {
     if (action === "next_mode") stepMode(1);
