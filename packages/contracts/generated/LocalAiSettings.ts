@@ -6,6 +6,6 @@ export type LocalAiSettings = {
  */
 enabled: boolean, 
 /**
- * The operator's Ollama server on this machine, `127.0.0.1:11434`.
+ * The operator's Ollama server, on this machine (`127.0.0.1:11434`) or its network.
  */
 address: string, model: string, };

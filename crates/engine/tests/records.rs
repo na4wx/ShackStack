@@ -64,6 +64,7 @@ fn play_in(station: &mut Station, feed: &Feed, time: &Mutex<f64>, samples: &[f32
         feed.lock().unwrap().extend_from_slice(chunk);
         station.tick(0.1);
     }
+    station.settle();
 }
 
 fn recorder(station: &mut Station) -> RecorderStatus {

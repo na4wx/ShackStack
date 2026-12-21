@@ -73,6 +73,7 @@ impl Rig {
             self.feed.lock().unwrap().pending.extend_from_slice(chunk);
             self.station.tick(0.1);
         }
+        self.station.settle();
     }
     fn messages(&mut self) -> Vec<(Option<String>, String)> {
         self.station

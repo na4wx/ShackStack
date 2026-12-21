@@ -225,6 +225,11 @@ impl Coordinator {
         }
     }
 
+    /// When the queued transmission is due to start.
+    pub fn scheduled_start(&self) -> Option<f64> {
+        self.job.as_ref().map(|j| j.start_at)
+    }
+
     pub fn authorised_until(&self) -> Option<f64> {
         self.auth.as_ref().map(|a| a.expires_at)
     }

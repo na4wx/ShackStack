@@ -34,6 +34,7 @@ mod transcribe;
 mod tune;
 pub mod tx;
 mod voice;
+mod worker;
 pub use carry_over::carry_over;
 pub use rig::RigOpener;
 pub use stop::StopHandle;

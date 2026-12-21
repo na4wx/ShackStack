@@ -2,6 +2,7 @@ use crate::live::{system_clock, AudioBackend, UnixClock};
 use crate::rig::{PttMethod, RigLink, RigOpener, Setup};
 use crate::source::{Sidecar, Source, KEEP_S};
 use crate::txops::Running;
+use crate::worker::Worker;
 use crate::{registry::Registry, tx::Coordinator};
 use shackstack_domain::alerts::{AlertRules, Alerter};
 use shackstack_domain::module::{Field, ModeSession, Output, Picture, SessionConfig, Sink, Tagged};
@@ -42,9 +43,14 @@ struct RigArgs {
     rts_high: bool,
 }
 
+/// Nothing is arriving in real time: a file, or an IQ recording being replayed.
+fn source_is_recording(source: Option<&Source>) -> bool {
+    source.is_some_and(|s| s.live.as_ref().is_none_or(|l| l.replay))
+}
+
 pub(crate) struct Active {
     pub(crate) id: String,
-    session: Box<dyn ModeSession>,
+    session: Worker,
 }
 
 pub struct Station {
@@ -579,6 +585,13 @@ impl Station {
             (true, Some(now + std::time::Duration::from_secs(RECONNECT_S)));
     }
 
+    /// Waits for the decoding of the audio read so far. For a caller that feeds
+    /// audio faster than it would arrive.
+    pub fn settle(&mut self) {
+        self.guarded(|session| session.settle());
+        self.drain_outputs();
+    }
+
     /// Carries out a STOP pressed through a [`crate::StopHandle`].
     fn obey_stop(&mut self) {
         if self.stop.take() {
@@ -632,7 +645,10 @@ impl Station {
         let Some(r) = self.source.as_mut().filter(|r| r.position >= r.end()) else { return };
         r.playing = false;
         let end = r.seconds();
-        self.guarded(|session| session.source_ended(end));
+        self.guarded(|session| {
+            session.source_ended(end);
+            session.settle();
+        });
         self.end_speech();
         self.drain_outputs();
     }
@@ -716,7 +732,10 @@ impl Station {
         self.play_decoded_speech();
         if ended {
             let end = self.seconds_now();
-            self.guarded(|session| session.source_ended(end));
+            self.guarded(|session| {
+                session.source_ended(end);
+                session.settle();
+            });
             self.drain_outputs();
         }
         if let Some(source) = self.source.as_mut() {
@@ -746,10 +765,10 @@ impl Station {
     }
 
     /// Runs a module call; a panic quarantines the module and leaves receive running.
-    fn guarded(&mut self, call: impl FnOnce(&mut dyn ModeSession)) {
+    pub(crate) fn guarded(&mut self, call: impl FnOnce(&mut Worker)) {
         let Some(active) = self.active.as_mut() else { return };
         let outcome = catch_unwind(AssertUnwindSafe(|| {
-            call(active.session.as_mut());
+            call(&mut active.session);
             active.session.fault()
         }));
         match outcome {
@@ -770,7 +789,14 @@ impl Station {
             let rate = self.source.as_ref().map_or(0, |s| s.info.sample_rate);
             self.feed_link(&block, rate);
         } else {
-            self.guarded(|session| session.process(&block, start_s));
+            // A live source is paced by the clock; a recording waits for its decodes.
+            let recording = source_is_recording(self.source.as_ref());
+            self.guarded(|session| {
+                session.process(&block, start_s);
+                if recording {
+                    session.settle();
+                }
+            });
             let rate = self.source.as_ref().map_or(0, |s| s.info.sample_rate);
             self.hear_speech(&block, rate);
         }
@@ -1110,7 +1136,7 @@ impl Station {
         self.tx.disarm();
         self.exchange = None;
         self.generation = generation;
-        self.active = Some(Active { id: id.into(), session });
+        self.active = Some(Active { id: id.into(), session: Worker::new(session, sample_rate) });
         Ok(())
     }
 
@@ -1139,6 +1165,7 @@ impl Station {
         let session = catch_unwind(AssertUnwindSafe(|| entry.provider.create(config, sink)));
         match session {
             Ok(Ok(session)) => {
+                let session = Worker::new(session, sample_rate);
                 if let Some(mut old) = self.active.replace(Active { id, session }) {
                     let _ = catch_unwind(AssertUnwindSafe(|| old.session.close()));
                 }
@@ -1247,7 +1274,7 @@ impl Station {
         self.source.as_ref().map_or(0.0, Source::seconds)
     }
 
-    fn drain_outputs(&mut self) {
+    pub(crate) fn drain_outputs(&mut self) {
         while let Ok(t) = self.out_rx.try_recv() {
             if t.generation != self.generation {
                 self.dropped += 1;

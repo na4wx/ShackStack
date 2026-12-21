@@ -73,7 +73,9 @@ remaining work with nothing in the way but effort. Last updated 2026-12-17.
 - OFDM-500F often fails to read after a stretch of noise. The Hellschreiber loopback test failed once in about
   ten runs and appears to depend on test order.
 - Antenna, tuner, amplifier and switch commands (CAT and Hamlib): written from memory, only simulated.
-- Local assistant: tried only against a fake Ollama server; answer quality unmeasured.
+- Local assistant: tried only against a fake Ollama server; answer quality unmeasured. A server elsewhere on the
+  local network (allowed since 2026-12-21) has not been tried; it is reached over plain HTTP, and needs Ollama
+  started with `OLLAMA_HOST=0.0.0.0`.
 - IC-705/9700 combined tone command; CW sidetone latency; a physical MIDI controller and hot-plug.
 - Voice to text (optional `base.en` and other models): tried on one clean recorded sentence only, never on
   radio audio. Expect errors on weak or mistuned signals and callsigns; Whisper can invent words. Not fed by

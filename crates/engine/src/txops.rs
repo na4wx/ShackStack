@@ -27,6 +27,9 @@ fn next_slot(now: f64, slot_s: f64, offset_s: f64, parity: u8) -> f64 {
     index as f64 * slot_s + offset_s
 }
 
+/// How long before a scheduled start the decoder is waited for.
+const DECODE_MARGIN_S: f64 = 0.25;
+
 impl Station {
     /// System time corrected by the last clock check.
     pub(crate) fn utc(&self) -> f64 {
@@ -234,7 +237,19 @@ impl Station {
         }
     }
 
+    /// Before a guided exchange keys, finishes any decode still running: the
+    /// answer in it replaces the queued repeat.
+    fn hear_before_keying(&mut self) {
+        let now = self.utc();
+        let due = self.tx.scheduled_start().is_some_and(|start| now >= start - DECODE_MARGIN_S);
+        if due && self.exchange.is_some() {
+            self.guarded(|session| session.settle());
+            self.drain_outputs();
+        }
+    }
+
     pub(crate) fn drive_tx(&mut self) {
+        self.hear_before_keying();
         let c = self.conditions();
         // A test file keeps the time the operator gave it.
         let running = self.tx.status().radiates && (self.exchange.is_some() || self.operating.link.is_some());

@@ -241,7 +241,7 @@ fn assistant_is_off_local_and_powerless() {
     assert!(!off.enabled);
     let question = "How do I unlock radio transmit?".to_string();
     assert!(ai(&mut s, LocalAiRequest::Ask { question: question.clone() }).is_err());
-    let far = LocalAiSettings { enabled: true, address: "10.0.0.2:11434".into(), model: "tiny:1b".into() };
+    let far = LocalAiSettings { enabled: true, address: "203.0.113.2:11434".into(), model: "tiny:1b".into() };
     assert!(ai(&mut s, LocalAiRequest::Configure { settings: far }).is_err());
 
     let (address, seen) = ollama(Duration::ZERO);

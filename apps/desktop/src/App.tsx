@@ -205,12 +205,19 @@ export default function App() {
     const headset = pref(PREF.headset);
     if (local() && headset) void run({ type: "set_monitor", output_id: headset, volume: Number(pref(PREF.volume, "50")) / 100 });
   }, [snap, run]);
-  // A station that was restarted forgets who was listening; ask for the sound again.
+  // The player on this computer starts with this window, even if the station still remembers an earlier
+  // listener. A station that was restarted forgets who was listening; then ask for the sound again.
   const hearing = snap?.monitor_id;
+  const playing = useRef(false);
   useEffect(() => {
     if (!snap || local()) return;
     const headset = pref(PREF.headset);
-    if (headset && hearing !== REMOTE_HEADSET) void hereListen(headset, Number(pref(PREF.volume, "50")) / 100).catch(() => {});
+    if (!headset || (playing.current && hearing === REMOTE_HEADSET)) return;
+    playing.current = true;
+    void hereListen(headset, Number(pref(PREF.volume, "50")) / 100)
+      .catch(() => {
+        playing.current = false;
+      });
   }, [!!snap, hearing]);
   const chooseMode = (c: Command) => {
     if (c.type === "select_module") localStorage.setItem(PREF.mode, c.id);

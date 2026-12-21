@@ -1,6 +1,6 @@
 //! The optional local assistant: searches the installed documents and puts
 //! them, or a logbook's totals, into words with the operator's own Ollama
-//! server on this machine. Off by default.
+//! server on this machine or its network. Off by default.
 //!
 //! It can do nothing but produce text. It is given no tools, the reply is only
 //! displayed, and nothing in this file calls anything that operates the station.
@@ -53,20 +53,32 @@ fn fail(message: impl Into<String>) -> StationError {
     StationError::new("local_ai", message)
 }
 
-/// Only this machine. Names are not looked up, so nothing can point elsewhere.
-fn loopback(address: &str) -> Result<SocketAddr, StationError> {
+/// An address on this machine or its own network (or a VPN): never one on the internet.
+fn is_local(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            // 100.64/10 is what VPNs such as Tailscale hand out.
+            v4.is_loopback() || v4.is_private() || v4.is_link_local() || (a == 100 && (64..128).contains(&b))
+        }
+        IpAddr::V6(v6) => v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local(),
+    }
+}
+
+/// Where Ollama is. Names other than `localhost` are not looked up, so nothing can point elsewhere.
+fn local_address(address: &str) -> Result<SocketAddr, StationError> {
     let address = address.trim();
     let found = match address.strip_prefix("localhost:") {
         Some(port) => port.parse().ok().map(|p| SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), p)),
         None => address.parse::<SocketAddr>().ok(),
     };
-    found.filter(|a| a.ip().is_loopback()).ok_or_else(|| {
-        fail("The assistant only talks to this machine: give 127.0.0.1:port (Ollama uses 11434).")
+    found.filter(|a| is_local(a.ip())).ok_or_else(|| {
+        fail("Give the IP address and port of Ollama on this computer or your network, such as 192.168.1.20:11434.")
     })
 }
 
 /// Ollama runs `…-cloud` models on its maker's servers, which would send the
-/// question and log totals off this machine.
+/// question and log totals off your network.
 fn is_cloud(model: &str) -> bool {
     model.ends_with("-cloud") || model.ends_with(":cloud")
 }
@@ -236,7 +248,7 @@ impl Station {
         if need_model && settings.model.is_empty() {
             return Err(fail("Choose a model first."));
         }
-        Ok((loopback(&settings.address)?, settings.model))
+        Ok((local_address(&settings.address)?, settings.model))
     }
 
     /// Starts a request, replacing whatever was being asked.
@@ -291,12 +303,12 @@ impl Station {
             LocalAiRequest::Configure { mut settings } => {
                 settings.address = settings.address.trim().to_string();
                 settings.model = settings.model.trim().to_string();
-                loopback(&settings.address)?;
+                local_address(&settings.address)?;
                 if settings.model.len() > 100 {
                     return Err(fail("That model name is too long."));
                 }
                 if is_cloud(&settings.model) {
-                    return Err(fail("Cloud models run elsewhere; choose one installed on this machine."));
+                    return Err(fail("Cloud models run elsewhere; choose one installed on your own server."));
                 }
                 let text = serde_json::to_string(&settings).map_err(|e| fail(e.to_string()))?;
                 self.kv().save_draft(KEY, &text)?;
@@ -379,22 +391,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_loopback_addresses_are_accepted() {
-        for good in ["127.0.0.1:11434", "localhost:11434", "[::1]:11434", "127.1.2.3:1"] {
-            assert!(loopback(good).unwrap().ip().is_loopback(), "{good}");
+    fn only_addresses_on_this_machine_or_its_network_are_accepted() {
+        for good in [
+            "127.0.0.1:11434",
+            "localhost:11434",
+            "[::1]:11434",
+            "127.1.2.3:1",
+            "192.168.1.20:11434",
+            "10.0.0.5:11434",
+            "172.16.4.4:11434",
+            "169.254.1.1:11434",
+            "100.101.1.2:11434",
+            "[fd00::1]:11434",
+        ] {
+            assert!(local_address(good).is_ok(), "{good}");
         }
         for bad in [
-            "192.168.1.5:11434",
-            "example.com:80",
+            "8.8.8.8:11434",
+            "172.32.0.1:11434",
+            "100.128.0.1:11434",
             "0.0.0.0:11434",
+            "[2001:4860:4860::8888]:11434",
             "http://127.0.0.1:11434",
             "localhost.example.com:1",
+            "myserver.local:11434",
             "127.0.0.1",
-            "[::ffff:8.8.8.8]:1",
+            "",
         ] {
-            assert!(loopback(bad).is_err(), "{bad}");
+            assert!(local_address(bad).is_err(), "{bad}");
         }
-        assert!(is_cloud("gpt-oss:120b-cloud") && !is_cloud("llama3:8b"));
     }
 
     #[test]

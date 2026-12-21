@@ -46,7 +46,7 @@ export default function Assistant() {
       <div className="card">
         <h2>Local assistant</h2>
         <p className="hint">
-          Optional. Uses your own Ollama server on this computer and nothing else. It reads the installed documents and,
+          Optional. Uses your own Ollama server, on this computer or your network, and nothing else. It reads the installed documents and,
           when you ask, log totals (no notes or names). It cannot operate the radio or anything else.
         </p>
         <div className="switches">
@@ -58,7 +58,7 @@ export default function Assistant() {
           void configure(settings);
         }}>
           <div className="fields">
-            <label>Ollama address (this computer only)
+            <label>Ollama address (this computer or your network)
               <input value={settings.address} onChange={(e) => setDraft({ ...settings, address: e.target.value })} /></label>
             <label>Model
               <input list="ai-models" value={settings.model} placeholder="A model you have installed"

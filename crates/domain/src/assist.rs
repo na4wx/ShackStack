@@ -10,7 +10,7 @@ use ts_rs::TS;
 pub struct LocalAiSettings {
     /// Off until the operator turns it on.
     pub enabled: bool,
-    /// The operator's Ollama server on this machine, `127.0.0.1:11434`.
+    /// The operator's Ollama server, on this machine (`127.0.0.1:11434`) or its network.
     pub address: String,
     pub model: String,
 }
