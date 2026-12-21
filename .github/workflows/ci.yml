@@ -1,22 +1,16 @@
 name: ci
 on: [push, pull_request]
+# GitHub builds Windows only. macOS and Linux are built and tested on the operator's own machines
+# (docs/packaging.md).
 jobs:
   core:
     # A version tag points at a commit that main has already tested.
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }} # Windows needs clang-cl (preinstalled on windows-latest)
+    runs-on: windows-latest # needs clang-cl (preinstalled)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev gfortran
-      - if: runner.os == 'macOS'
-        run: brew install gcc
       - run: rustup component add rustfmt clippy
       # Keeps built dependencies between runs; this repository's own crates are rebuilt.
       - uses: Swatinem/rust-cache@v2
@@ -30,52 +24,28 @@ jobs:
       - run: pnpm --filter @shackstack/desktop build
 
   desktop:
-    strategy:
-      fail-fast: false
-      matrix:
-        # Linux apps only run on systems as new as the one that built them, so
-        # this is the oldest that has the web view: Ubuntu 22.04 (glibc 2.35).
-        os: [ubuntu-22.04, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - if: runner.os == 'Linux'
-        run: >
-          sudo apt-get update && sudo apt-get install -y libasound2-dev libwebkit2gtk-4.1-dev
-          build-essential libssl-dev librsvg2-dev libayatana-appindicator3-dev gfortran
-      - if: runner.os == 'macOS'
-        run: brew install gcc
       - uses: Swatinem/rust-cache@v2
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       # Unsigned installers; nothing is published.
       - run: pnpm --filter @shackstack/desktop tauri build
-      - name: The Linux app must run on Debian 12 and Ubuntu 22.04
-        if: runner.os == 'Linux'
-        run: |
-          needs=$(objdump -T target/release/shackstack-desktop | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -V | tail -1)
-          echo "newest glibc symbol needed: $needs"
-          test "$(printf '%s\n2.35\n' "$needs" | sort -V | tail -1)" = "2.35"
       - uses: actions/upload-artifact@v4
         with:
-          name: bundle-${{ matrix.os }}
-          # The installers only. The folder also holds working copies and the
-          # packaging tools, which made the Linux download several times larger.
+          name: bundle-windows
+          # The installers only, not the folder's working copies and packaging tools.
           path: |
-            target/release/bundle/dmg/*.dmg
             target/release/bundle/msi/*.msi
             target/release/bundle/nsis/*.exe
-            target/release/bundle/appimage/*.AppImage
-            target/release/bundle/deb/*.deb
-            target/release/bundle/rpm/*.rpm
-            target/release/bundle/pacman/*.tar.gz
-            target/release/bundle/pacman/PKGBUILD
           if-no-files-found: error
 
-  # A pushed version tag such as v0.1.0 gathers the installers into a draft
-  # release. Nothing is public until someone presses Publish on GitHub.
+  # A pushed version tag such as v0.1.0 puts the Windows installers into a draft
+  # release; add the macOS and Linux files to it before publishing.
+  # Nothing is public until someone presses Publish on GitHub.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [desktop]

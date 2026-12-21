@@ -6,6 +6,17 @@ corepack pnpm --filter @shackstack/desktop tauri build
 
 Output is in `target/release/bundle/`. Builds are **unsigned**; no keys are in this repository.
 
+## Where each system is built
+- **Windows:** GitHub Actions (`.github/workflows/ci.yml`), on every push.
+- **macOS:** the operator's Mac.
+- **Linux:** the operator's Linux machine. For a release, the newest GLIBC symbol needed by
+  `shackstack-desktop` must be 2.35 or older (`objdump -T`), so it runs on Debian 12 and Ubuntu 22.04; build in
+  an `ubuntu:22.04` container on a newer system.
+
+GitHub no longer tests macOS or Linux, so run `corepack pnpm run check` on both before pushing changes that could
+affect them. To release, push the version tag, add the macOS and Linux files to the draft release
+(`gh release upload vX.Y.Z FILE...`), then publish it.
+
 | Platform | Artifact | State | Signing |
 |---|---|---|---|
 | macOS arm64 | .app, .dmg | .app release build tried locally | Developer ID certificate, then set `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` for Tauri to sign and notarise |
