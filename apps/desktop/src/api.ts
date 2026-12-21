@@ -5,6 +5,28 @@ import type { StationError } from "../../../packages/contracts/generated/Station
 
 export const desktop = isTauri();
 
+/** The other computer's station this desktop app is running, or null for this computer's own. */
+let station: string | null = null;
+export const remoteStation = () => station;
+/** Whether this window works hardware on this computer: the desktop app on its own station. A browser
+ * or a remote station has its radio and sound cards elsewhere. */
+export const local = () => desktop && station === null;
+
+export async function loadStation(): Promise<void> {
+  if (desktop) station = await invoke<string | null>("remote_status");
+}
+
+/** Resolves with the address once the service answered and took the token. */
+export async function connectStation(url: string, token: string): Promise<string> {
+  station = await invoke<string>("remote_connect", { url, token });
+  return station;
+}
+
+export async function useThisComputer(): Promise<void> {
+  if (desktop) await invoke("remote_disconnect");
+  station = null;
+}
+
 /** Set after sign-in when the service requires tokens; kept for this tab only. */
 function headers(): Record<string, string> {
   const token = sessionStorage.getItem("shackstackToken");

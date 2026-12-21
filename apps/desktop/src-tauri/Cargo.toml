@@ -11,6 +11,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 shackstack-engine.workspace = true
+shackstack-remote.workspace = true
 shackstack-plugins.workspace = true
 shackstack-audio.workspace = true
 shackstack-builtins.workspace = true

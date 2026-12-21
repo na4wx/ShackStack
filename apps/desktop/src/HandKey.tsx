@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { desktop, message } from "./api";
+import { local, message } from "./api";
 import { ordered, typing } from "./controls";
 import Icon from "./icons";
 import { PREF, pref, setPref } from "./prefs";
@@ -74,7 +74,7 @@ export default function HandKey({ armed, wpm, toneHz, generation }: Props) {
         </select></label>
         <span className="muted">
           {armed ? (type === "straight" ? "Hold [ or ] to key." : "[ is dit, ] is dah.") : "Connect the radio first."}{" "}
-          {desktop ? "Sidetone plays on the headset chosen in Settings, if one is." : "No sidetone in a browser: use the radio's monitor."}
+          {local() ? "Sidetone plays on the headset chosen in Settings, if one is." : "No sidetone here: use the radio's monitor."}
         </span>
       </>)}
       {problem && <span className="warn" role="status">{problem}</span>}

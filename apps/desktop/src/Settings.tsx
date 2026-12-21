@@ -5,7 +5,8 @@ import type { RadioModel } from "../../../packages/contracts/generated/RadioMode
 import type { Profile } from "../../../packages/contracts/generated/Profile";
 import type { Snapshot } from "../../../packages/contracts/generated/Snapshot";
 import type { AudioDevice } from "../../../packages/contracts/generated/AudioDevice";
-import { desktop, lease, message, send } from "./api";
+import { desktop, lease, local, message, send } from "./api";
+import { StationLocation } from "./StationChooser";
 import { PREF, pref, setPref } from "./prefs";
 import Icon, { type IconName } from "./icons";
 import { VoiceTextSettings } from "./VoiceText";
@@ -232,6 +233,8 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower,
           </div>
         )}
 
+        {tab === "station" && desktop && <StationLocation />}
+
         {tab === "radio" && (
           <div className="card">
             <h2><Icon name="radio" size={20} />Radio Settings</h2>
@@ -317,11 +320,11 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower,
                 choose("input", v);
                 void run(v ? { type: "start_live", device_id: v } : { type: "close_source" });
               })}
-              {desktop && device("To the radio (transmit)", audio.radioOutput, outputs, "None", (v) => {
+              {local() && device("To the radio (transmit)", audio.radioOutput, outputs, "None", (v) => {
                 choose("radioOutput", v);
                 void run({ type: "set_radio_output", output_id: v || null, level: Number(audio.radioLevel) / 100 });
               })}
-              {desktop && (
+              {local() && (
                 <label>
                   Transmit level %
                   <input type="number" min={1} max={100} value={audio.radioLevel} onChange={(e) => {

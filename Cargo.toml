@@ -31,6 +31,7 @@ shackstack-winlink = { path = "crates/winlink" }
 shackstack-transcribe = { path = "crates/transcribe" }
 shackstack-mode-digital-voice = { path = "modules/modes/digital-voice" }
 shackstack-engine = { path = "crates/engine" }
+shackstack-remote = { path = "crates/remote" }
 shackstack-audio = { path = "crates/audio" }
 shackstack-builtins = { path = "modules/builtins" }
 shackstack-mode-cw = { path = "modules/modes/cw" }

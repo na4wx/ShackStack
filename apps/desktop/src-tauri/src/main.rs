@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! Desktop shell: the same engine as the headless service, over local IPC.
-//! No network port is opened.
+//! No network port is opened. It can instead run another computer's station
+//! (`remote_connect`): commands and the waterfall then go to that station's
+//! service, and this machine's engine stays idle.
 
 #[cfg(target_os = "macos")]
 mod midi;
@@ -8,12 +10,17 @@ mod midi;
 use shackstack_domain::module::ModeProvider;
 use shackstack_domain::protocol::{Command, Reply, StationError};
 use shackstack_engine::{carry_over, Registry, Station, StopHandle};
+use shackstack_remote::Remote;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::{ipc::Response, path::BaseDirectory, Manager, State};
 
-/// The station, and STOP's way round its lock.
-struct App(Arc<Mutex<Station>>, StopHandle);
+/// The station, STOP's way round its lock, and the remote station being run instead, if any.
+struct App(Arc<Mutex<Station>>, StopHandle, Mutex<Option<Remote>>);
+
+fn remote(app: &App) -> Option<Remote> {
+    app.2.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
 
 fn lock(s: &Mutex<Station>) -> MutexGuard<'_, Station> {
     s.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -24,15 +31,54 @@ fn lock(s: &Mutex<Station>) -> MutexGuard<'_, Station> {
 #[tauri::command]
 fn stop_now(app: State<'_, App>) {
     app.1.stop();
+    // Off this thread: a station that does not answer must not hold up the window.
+    if let Some(remote) = remote(&app) {
+        std::thread::spawn(move || {
+            let _ = remote.command(&Command::StopTx);
+        });
+    }
+}
+
+/// Runs another computer's station from this window. Reaches it and has the token accepted first.
+#[tauri::command(async)]
+fn remote_connect(app: State<'_, App>, url: String, token: String) -> Result<String, String> {
+    let remote = Remote::new(&url, &token)?;
+    remote.verify()?;
+    let address = remote.address().to_string();
+    // Nothing this machine's own engine was doing carries over.
+    let mut station = lock(&app.0);
+    let _ = station.handle(Command::StopTx);
+    let _ = station.handle(Command::CloseSource);
+    let _ = station.handle(Command::DisconnectRig);
+    drop(station);
+    *app.2.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(remote);
+    Ok(address)
+}
+
+#[tauri::command]
+fn remote_disconnect(app: State<'_, App>) {
+    *app.2.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+/// The address of the station being run, or nothing when it is this computer.
+#[tauri::command]
+fn remote_status(app: State<'_, App>) -> Option<String> {
+    remote(&app).map(|r| r.address().to_string())
 }
 
 #[tauri::command(async)]
 fn command(app: State<'_, App>, command: Command) -> Result<Reply, StationError> {
+    if let Some(remote) = remote(&app) {
+        return remote.command(&command);
+    }
     lock(&app.0).handle(command)
 }
 
 #[tauri::command(async)]
 fn spectrum(app: State<'_, App>, from: u32) -> Result<Response, StationError> {
+    if let Some(remote) = remote(&app) {
+        return remote.spectrum(from).map(Response::new);
+    }
     Ok(Response::new(lock(&app.0).spectrum_frame(from)))
 }
 
@@ -115,10 +161,18 @@ fn main() {
                     last = now;
                 }
             });
-            app.manage(App(station, stop));
+            app.manage(App(station, stop, Mutex::new(None)));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![command, spectrum, stop_now, midi_listen])
+        .invoke_handler(tauri::generate_handler![
+            command,
+            spectrum,
+            stop_now,
+            midi_listen,
+            remote_connect,
+            remote_disconnect,
+            remote_status
+        ])
         .build(context)
         .expect("failed to start the desktop shell")
         .run(|app, event| {

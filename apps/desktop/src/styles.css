@@ -394,3 +394,5 @@ td .body { white-space: pre-wrap; max-height: 8em; overflow: auto; }
 .savedform label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); }
 .savedform input, .savedform select { color: var(--text); font-size: 14px; width: 100%; min-width: 0; }
 .savedform .wide { grid-column: 1 / -1; }
+
+.station-choice { display: grid; gap: 16px; max-width: 560px; margin: 8vh auto; align-content: start; }

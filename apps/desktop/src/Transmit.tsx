@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { desktop, message, send } from "./api";
+import { local, message, send } from "./api";
 import { PREF, pref } from "./prefs";
 import { onControl, ordered, stopTx, typing, useControl } from "./controls";
 import HandKey from "./HandKey";
@@ -224,7 +224,7 @@ export default function Transmit({ snap, settings, change, run, theirs, setTheir
           <HandKey armed={ready} wpm={snap.settings.wpm ?? module?.settings.find((s) => s.key === "wpm")?.default ?? 20}
             toneHz={settings.audioHz} generation={generation} />
         )}
-        {!snap.radio_ready && desktop && !radioOutput && (
+        {!snap.radio_ready && local() && !radioOutput && (
           <button type="button" onClick={setUpAudio}><Icon name="radio" />Set up radio audio…</button>
         )}
         {testing ? (

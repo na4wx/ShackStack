@@ -3276,6 +3276,7 @@ dependencies = [
  "shackstack-domain",
  "shackstack-engine",
  "shackstack-plugins",
+ "shackstack-remote",
  "tauri",
  "tauri-build",
 ]
@@ -3455,6 +3456,14 @@ dependencies = [
  "shackstack-engine",
  "wasmi",
  "wat",
+]
+
+[[package]]
+name = "shackstack-remote"
+version = "0.1.3"
+dependencies = [
+ "serde_json",
+ "shackstack-domain",
 ]
 
 [[package]]

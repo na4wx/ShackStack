@@ -4,7 +4,7 @@ import type { AudioDevice } from "../../../packages/contracts/generated/AudioDev
 import type { Command } from "../../../packages/contracts/generated/Command";
 import type { OutputEvent } from "../../../packages/contracts/generated/OutputEvent";
 import type { Snapshot } from "../../../packages/contracts/generated/Snapshot";
-import { desktop, message, send } from "./api";
+import { desktop, local, message, send } from "./api";
 import { BRAND } from "./brand";
 import Icon from "./icons";
 import Logbook from "./Logbook";
@@ -198,11 +198,11 @@ export default function App() {
     const known = snap.modules.some((m) => m.enabled && m.manifest.id === mode);
     if (mode && known && mode !== snap.active_module) void run({ type: "select_module", id: mode });
     const last = localStorage.getItem(PREF.input);
-    if (desktop && last && !snap.source) void run({ type: "start_live", device_id: last });
+    if (local() && last && !snap.source) void run({ type: "start_live", device_id: last });
     const radio = pref(PREF.radioOutput);
-    if (desktop && radio) void run({ type: "set_radio_output", output_id: radio, level: Number(pref(PREF.radioLevel, "10")) / 100 });
+    if (local() && radio) void run({ type: "set_radio_output", output_id: radio, level: Number(pref(PREF.radioLevel, "10")) / 100 });
     const headset = pref(PREF.headset);
-    if (desktop && headset) void run({ type: "set_monitor", output_id: headset, volume: Number(pref(PREF.volume, "50")) / 100 });
+    if (local() && headset) void run({ type: "set_monitor", output_id: headset, volume: Number(pref(PREF.volume, "50")) / 100 });
   }, [snap, run]);
   const chooseMode = (c: Command) => {
     if (c.type === "select_module") localStorage.setItem(PREF.mode, c.id);

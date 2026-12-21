@@ -13,6 +13,9 @@ export const PREF = {
   step: "tuneStep",
   keyType: "handKeyType",
   lowPower: "lowPower",
+  /** Desktop app: "" runs this computer's station; "remote" and "ask" show the station choice at start. */
+  station: "station",
+  remoteUrl: "remoteStationUrl",
 } as const;
 
 export const pref = (key: string, fallback = "") => localStorage.getItem(key) ?? fallback;
