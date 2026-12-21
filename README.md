@@ -34,13 +34,13 @@ These are in the app, but don't rely on them until you have tried them.
 - **Extras:** on-device voice to text for FM, AM and SSB, a signal inspector, and a low power setting for
   small computers.
 - **Remote use:** a web interface for the headless service, and the desktop app as the screen for another
-  computer's station. Neither can transmit.
+  computer's station, with that station's sound on your speakers. Transmitting from either is off unless the
+  station service is started with `--allow-radio-transmit` ([read this first](docs/remote.md)).
 
 ## To be built
 
 - FT8 Fox/Hound, and the Field Day, RTTY Roundup, EU VHF and WW contest messages.
 - OFDM-3500, SCAMP OOK, SCAMP FSK fast and FreeDV 2020.
-- Transmit from the headless service or a remote window.
 - Built-in TLS for remote access, and signed installers.
 - Offline maps with roads and regions, and propagation (MUF) estimates.
 - Starting an antenna tuner from the app, and vendor amplifier and switch protocols.

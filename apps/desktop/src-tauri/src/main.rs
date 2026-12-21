@@ -4,6 +4,7 @@
 //! (`remote_connect`): commands and the waterfall then go to that station's
 //! service, and this machine's engine stays idle.
 
+mod here;
 #[cfg(target_os = "macos")]
 mod midi;
 
@@ -16,7 +17,7 @@ use std::time::{Duration, Instant};
 use tauri::{ipc::Response, path::BaseDirectory, Manager, State};
 
 /// The station, STOP's way round its lock, and the remote station being run instead, if any.
-struct App(Arc<Mutex<Station>>, StopHandle, Mutex<Option<Remote>>);
+struct App(Arc<Mutex<Station>>, StopHandle, Mutex<Option<Remote>>, Mutex<here::Here>);
 
 fn remote(app: &App) -> Option<Remote> {
     app.2.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
@@ -51,13 +52,57 @@ fn remote_connect(app: State<'_, App>, url: String, token: String) -> Result<Str
     let _ = station.handle(Command::CloseSource);
     let _ = station.handle(Command::DisconnectRig);
     drop(station);
+    *workers(&app) = here::Here::default();
     *app.2.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(remote);
     Ok(address)
 }
 
 #[tauri::command]
 fn remote_disconnect(app: State<'_, App>) {
+    *workers(&app) = here::Here::default();
     *app.2.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+/// Takes or gives up transmit control of the remote station.
+#[tauri::command(async)]
+fn remote_lease(app: State<'_, App>, take: bool) -> Result<Option<String>, StationError> {
+    let remote = remote(&app)
+        .ok_or_else(|| StationError::new("remote", "This computer's own station has no lease."))?;
+    remote.lease(take)
+}
+
+/// This computer's sound devices, for a station that is elsewhere.
+#[tauri::command(async)]
+fn here_devices() -> Result<here::Devices, String> {
+    here::devices()
+}
+
+fn workers(app: &App) -> MutexGuard<'_, here::Here> {
+    app.3.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Plays the remote station's received audio on `device` here, or stops.
+#[tauri::command(async)]
+fn here_listen(app: State<'_, App>, device: Option<String>) -> Result<(), String> {
+    let mut here = workers(&app);
+    here.listening = None;
+    if let Some(device) = device {
+        let remote = remote(&app).ok_or("Not connected to another computer's station.")?;
+        here.listening = Some(here::listen(remote, &device)?);
+    }
+    Ok(())
+}
+
+/// Sends this computer's microphone `device` to the remote station, or stops.
+#[tauri::command(async)]
+fn here_mic(app: State<'_, App>, device: Option<String>) -> Result<(), String> {
+    let mut here = workers(&app);
+    here.talking = None;
+    if let Some(device) = device {
+        let remote = remote(&app).ok_or("Not connected to another computer's station.")?;
+        here.talking = Some(here::talk(remote, &device)?);
+    }
+    Ok(())
 }
 
 /// The address of the station being run, or nothing when it is this computer.
@@ -161,7 +206,7 @@ fn main() {
                     last = now;
                 }
             });
-            app.manage(App(station, stop, Mutex::new(None)));
+            app.manage(App(station, stop, Mutex::new(None), Mutex::new(here::Here::default())));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -171,7 +216,11 @@ fn main() {
             midi_listen,
             remote_connect,
             remote_disconnect,
-            remote_status
+            remote_status,
+            remote_lease,
+            here_devices,
+            here_listen,
+            here_mic
         ])
         .build(context)
         .expect("failed to start the desktop shell")

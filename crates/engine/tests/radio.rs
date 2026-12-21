@@ -835,3 +835,102 @@ fn rts_is_not_held_high_when_it_keys_the_radio() {
     let (opens, accepted) = gated(&mut b, "rts", true);
     assert!(!accepted && opens.lock().unwrap().is_empty());
 }
+
+/// A station whose audio also has the connecting computer's headset and microphone.
+fn with_remote_audio(b: &mut Bench) -> shackstack_engine::remote_audio::RemoteAudio {
+    let (backend, remote) = shackstack_engine::remote_audio::with_remote(Box::new(Cards(b.world.clone())));
+    b.station.set_audio(backend);
+    remote
+}
+
+#[test]
+fn the_connecting_computer_is_never_the_radio_or_a_receive_input() {
+    use shackstack_engine::remote_audio::{REMOTE_HEADSET, REMOTE_MIC};
+    let mut b = bench("remote-refused");
+    let _ = with_remote_audio(&mut b);
+    b.allow();
+    for id in [REMOTE_HEADSET, REMOTE_MIC] {
+        let set = Command::SetRadioOutput { output_id: Some(id.into()), level: 0.1 };
+        assert_eq!(b.station.handle(set).unwrap_err().code, "tx_radio", "{id} as the radio's input");
+        let arm = Command::ArmRadioTransmit { output_id: id.into(), level: 0.1, minutes: 5 };
+        assert!(b.station.handle(arm).is_err(), "{id} armed");
+        let live = Command::StartLive { device_id: id.into() };
+        assert_eq!(b.station.handle(live).unwrap_err().code, "audio", "{id} as a receive input");
+    }
+    assert!(!b.station.snapshot(0).tx.radiates);
+    assert!(b.commands().is_empty());
+}
+
+#[test]
+fn received_audio_waits_for_the_connecting_computer_and_stops_when_it_stops_listening() {
+    use shackstack_engine::remote_audio::REMOTE_HEADSET;
+    let mut b = voice("remote-listen");
+    let remote = with_remote_audio(&mut b);
+    b.station.handle(Command::StartLive { device_id: "radio-in".into() }).unwrap();
+    assert!(!remote.listening());
+    let listen = Command::SetMonitor { output_id: Some(REMOTE_HEADSET.into()), volume: 1.0 };
+    b.station.handle(listen).unwrap();
+    assert!(remote.listening());
+    let mut next = 0;
+    let mut heard = 0;
+    for _ in 0..40 {
+        b.station.tick(0.0);
+        let (rate, first, samples) = remote.heard(next);
+        assert_eq!(first, next, "no gap while the client keeps up");
+        assert!(samples.is_empty() || rate == 12_000, "the rate of the source");
+        next = first + samples.len() as u64;
+        heard += samples.len();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(heard > 0, "nothing reached the connecting computer");
+    assert!(remote.heard(next).2.is_empty(), "the same audio is not sent twice");
+    b.station.handle(Command::SetMonitor { output_id: None, volume: 0.0 }).unwrap();
+    assert!(!remote.listening());
+}
+
+#[test]
+fn the_connecting_computers_microphone_talks_to_a_file_and_to_the_radio_only_when_allowed() {
+    use shackstack_engine::remote_audio::REMOTE_MIC;
+    let mic = Command::TalkStart { mic_id: REMOTE_MIC.into() };
+    let speech: Vec<f32> = (0..4800).map(|i| (i as f32 * 0.1).sin() * 0.3).collect();
+
+    // Not armed for anything: nothing is taken from the microphone.
+    let mut b = voice("remote-mic-file");
+    let remote = with_remote_audio(&mut b);
+    assert_eq!(b.station.handle(mic.clone()).unwrap_err().code, "tx_not_armed");
+    assert!(!remote.push_mic(48_000, &speech), "audio is dropped unless a talk wants it");
+
+    // A test file: the radio is not touched.
+    b.station.handle(Command::ArmTestTransmit { dial_hz: 14_074_000, minutes: 5 }).unwrap();
+    b.station.handle(mic.clone()).unwrap();
+    assert!(remote.mic_wanted());
+    b.until("talking", |s, _| s.talking);
+    for _ in 0..10 {
+        assert!(remote.push_mic(48_000, &speech));
+        b.station.handle(Command::TalkHold).unwrap();
+        b.station.tick(0.0);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    b.station.handle(Command::TalkStop).unwrap();
+    b.until("written", |s, _| !s.talking && !s.sent.is_empty());
+    assert!(!remote.mic_wanted());
+    let file = std::fs::read_dir(b.dir.join("tx-test")).unwrap().next().unwrap().unwrap().path();
+    assert!(std::fs::metadata(file).unwrap().len() > 40_000, "the microphone audio reached the file");
+    assert!(b.commands().is_empty() && b.world.lock().unwrap().to_radio == 0);
+
+    // The simulated radio, once the host allows it: keyed while talking, released after.
+    let mut b = voice("remote-mic-radio");
+    let remote = with_remote_audio(&mut b);
+    b.allow();
+    b.arm().unwrap();
+    b.station.handle(mic).unwrap();
+    for _ in 0..20 {
+        remote.push_mic(48_000, &speech);
+        b.station.handle(Command::TalkHold).unwrap();
+        b.station.tick(0.0);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(b.keyed() && b.world.lock().unwrap().to_radio > 0);
+    b.until("released", |s, w| !s.talking && !w.keyed);
+    assert_eq!(b.commands(), ["TX1", "RX"]);
+}

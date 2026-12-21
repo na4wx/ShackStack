@@ -1,6 +1,6 @@
 //! Headless station service.
 //!
-//! shackstack-stationd [--listen ADDR:PORT] [--web DIR]
+//! shackstack-stationd [--listen ADDR:PORT] [--web DIR] [--allow-radio-transmit]
 //! shackstack-stationd add-token NAME viewer|operator|admin
 //!
 //! Without tokens it is a loopback-only development bridge. Traffic is plain
@@ -20,6 +20,7 @@ use axum::{
 };
 use shackstack_domain::module::ModeProvider;
 use shackstack_domain::protocol::{Command, Reply, StationError};
+use shackstack_engine::remote_audio::{with_remote, RemoteAudio};
 use shackstack_engine::{Registry, Station, StopHandle};
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -28,11 +29,15 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_LISTEN: &str = "127.0.0.1:14747";
+/// Three seconds of 96 kHz audio.
+const MAX_MIC_BYTES: usize = 3 * 96_000 * 2;
 
 pub(crate) struct App {
     station: Mutex<Station>,
     /// STOP's way round the station lock.
     stop: StopHandle,
+    /// The connecting computer's headset and microphone.
+    audio: RemoteAudio,
     gate: Mutex<Gate>,
     /// Host header values accepted, to block DNS rebinding.
     hosts: Vec<String>,
@@ -126,6 +131,51 @@ async fn spectrum(
     Bytes::from(frame.unwrap_or_default()).into_response()
 }
 
+/// Received audio for the connecting computer's headset: `from` is the number of the next
+/// sample it wants. The reply is `rate: u32`, `count: u32`, `first: u64` (little endian)
+/// and `count` samples as 16-bit integers.
+async fn audio(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, u64>>,
+) -> Response {
+    if let Err(e) = caller(&app, &headers) {
+        return failure(e);
+    }
+    let (rate, first, samples) = app.audio.heard(q.get("from").copied().unwrap_or(0));
+    let mut body = Vec::with_capacity(16 + samples.len() * 2);
+    body.extend(rate.to_le_bytes());
+    body.extend((samples.len() as u32).to_le_bytes());
+    body.extend(first.to_le_bytes());
+    body.extend(samples.iter().flat_map(|v| ((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()));
+    Bytes::from(body).into_response()
+}
+
+/// Microphone audio from the connecting computer: 16-bit little-endian mono, at the
+/// rate in `?rate=`. Only the holder of transmit control may send it, and it is
+/// dropped unless a talk has the microphone open.
+async fn mic(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, u32>>,
+    body: Bytes,
+) -> Response {
+    let (who, role) = match caller(&app, &headers) {
+        Ok(c) => c,
+        Err(e) => return failure(e),
+    };
+    if role < Role::Admin || lock(&app.gate).lease_holder(now()) != Some(who.as_str()) {
+        return failure(StationError::new("lease_required", "Take transmit control first."));
+    }
+    let rate = q.get("rate").copied().unwrap_or(0);
+    if !(8000..=96_000).contains(&rate) || body.len() > MAX_MIC_BYTES {
+        return failure(StationError::new("mic", "The microphone audio is not in the expected form."));
+    }
+    let samples: Vec<f32> =
+        body.as_chunks::<2>().0.iter().map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0).collect();
+    Json(app.audio.push_mic(rate, &samples)).into_response()
+}
+
 async fn lease(State(app): State<Arc<App>>, headers: HeaderMap, Json(want): Json<bool>) -> Response {
     let (who, role) = match caller(&app, &headers) {
         Ok(c) => c,
@@ -163,6 +213,8 @@ fn router(app: Arc<App>, web: Option<PathBuf>) -> Router {
         .route("/api/health", get(health))
         .route("/api/command", post(command))
         .route("/api/spectrum", get(spectrum))
+        .route("/api/audio", get(audio))
+        .route("/api/mic", post(mic))
         .route("/api/lease", post(lease));
     if let Some(dir) = web {
         router = router.fallback_service(tower_http::services::ServeDir::new(dir));
@@ -226,8 +278,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let registry = load_modules(&data)?;
     let mut station = Station::new(registry, data.clone(), fixtures)?;
-    station.set_audio(Box::new(shackstack_audio::CpalBackend));
+    let (backend, remote_audio) = with_remote(Box::new(shackstack_audio::CpalBackend));
+    station.set_audio(backend);
+    // The operator's switch, at the station: by default nothing here can key the radio.
+    let radio = args.iter().any(|a| a == "--allow-radio-transmit");
+    if radio {
+        if gate.open_access() {
+            return Err("--allow-radio-transmit needs access tokens (see add-token).".into());
+        }
+        station.allow_radio_transmit();
+    }
     let app = Arc::new(App {
+        audio: remote_audio,
         stop: station.stop_handle(),
         station: Mutex::new(station),
         gate: Mutex::new(gate),
@@ -262,6 +324,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "shackstack-stationd on {listen} ({})",
         if open { "development bridge, no sign-in" } else { "token sign-in required" }
     );
+    if radio {
+        println!("The radio may be keyed from here: an administrator holding transmit control can arm it.");
+    }
     axum::serve(listener, router(app, option("--web").map(PathBuf::from)))
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
@@ -284,6 +349,7 @@ mod tests {
         let token = access::Token { name: "v".into(), role: Role::Viewer, sha256: access::hash("secret") };
         let app = Arc::new(App {
             stop: StopHandle::default(),
+            audio: RemoteAudio::default(),
             station: Mutex::new(Station::new(registry, dir.clone(), dir.join("none")).unwrap()),
             gate: Mutex::new(Gate::new(vec![token])),
             hosts: vec!["station.test".into()],
@@ -332,6 +398,71 @@ mod tests {
         busy.join().unwrap();
         let audit = std::fs::read_to_string(dir.join("audit.log")).unwrap();
         assert!(audit.contains("stop_tx") && audit.contains("forbidden"));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn the_connecting_computers_audio_is_for_signed_in_users_and_its_microphone_for_the_lease_holder() {
+        let dir = std::env::temp_dir().join(format!("shackstack-stationd-audio-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let registry = Registry::new(shackstack_builtins::providers()).unwrap();
+        let token = |name: &str, role| access::Token { name: name.into(), role, sha256: access::hash(name) };
+        let remote = RemoteAudio::default();
+        let app = Arc::new(App {
+            stop: StopHandle::default(),
+            audio: remote.clone(),
+            station: Mutex::new(Station::new(registry, dir.clone(), dir.join("none")).unwrap()),
+            gate: Mutex::new(Gate::new(vec![
+                token("viewer", Role::Viewer),
+                token("op", Role::Operator),
+                token("root", Role::Admin),
+            ])),
+            hosts: vec!["station.test".into()],
+            audit: dir.join("audit.log"),
+        });
+        let get = |auth: Option<&str>, path: &str| {
+            let mut r = axum::http::Request::get(path)
+                .header(header::HOST, "station.test")
+                .header("x-shackstack-client", "t");
+            if let Some(a) = auth {
+                r = r.header(header::AUTHORIZATION, format!("Bearer {a}"));
+            }
+            let router = router(app.clone(), None);
+            let request = r.body(Body::empty()).unwrap();
+            async move {
+                let reply = router.oneshot(request).await.unwrap();
+                (reply.status().as_u16(), axum::body::to_bytes(reply.into_body(), usize::MAX).await.unwrap())
+            }
+        };
+        let post = |auth: &str, path: &str, body: Vec<u8>| {
+            let request = axum::http::Request::post(path)
+                .header(header::HOST, "station.test")
+                .header("x-shackstack-client", "t")
+                .header(header::AUTHORIZATION, format!("Bearer {auth}"))
+                .body(Body::from(body))
+                .unwrap();
+            let router = router(app.clone(), None);
+            async move {
+                let reply = router.oneshot(request).await.unwrap();
+                (reply.status().as_u16(), axum::body::to_bytes(reply.into_body(), usize::MAX).await.unwrap())
+            }
+        };
+
+        // Listening needs a sign-in; nothing is there until a client has asked to listen.
+        assert_eq!(get(None, "/api/audio?from=0").await.0, 401);
+        let (status, body) = get(Some("viewer"), "/api/audio?from=0").await;
+        assert_eq!((status, body.len()), (200, 16));
+
+        // The microphone: administrator and lease holder only, and only while a talk wants it.
+        let pcm: Vec<u8> = (0..480i16).flat_map(|i| (i * 20).to_le_bytes()).collect();
+        assert_eq!(post("viewer", "/api/mic?rate=48000", pcm.clone()).await.0, 409);
+        assert_eq!(post("op", "/api/mic?rate=48000", pcm.clone()).await.0, 409);
+        assert_eq!(post("root", "/api/mic?rate=48000", pcm.clone()).await.0, 409, "no lease yet");
+        lock(&app.gate).acquire("root", Role::Admin, now()).unwrap();
+        let (status, body) = post("root", "/api/mic?rate=48000", pcm.clone()).await;
+        assert_eq!((status, &body[..]), (200, &b"false"[..]), "nobody is talking");
+        assert_eq!(post("root", "/api/mic?rate=100", pcm.clone()).await.0, 422, "an unusable rate");
+        assert_eq!(post("root", "/api/mic?rate=48000", vec![0; MAX_MIC_BYTES + 2]).await.0, 422);
         std::fs::remove_dir_all(dir).ok();
     }
 }

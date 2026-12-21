@@ -68,7 +68,7 @@ impl Remote {
 
     pub fn command(&self, command: &Command) -> Result<Reply, StationError> {
         let body = serde_json::to_vec(command).map_err(|e| StationError::new("encode", e.to_string()))?;
-        let (status, reply) = self.request("POST", "/api/command", Some(&body))?;
+        let (status, reply) = self.request("POST", "/api/command", Some((&body, "application/json")))?;
         if status == 200 {
             return serde_json::from_slice(&reply).map_err(|e| {
                 StationError::new("reply", format!("The station's reply was not understood: {e}"))
@@ -87,7 +87,57 @@ impl Remote {
         }
     }
 
-    fn request(&self, method: &str, path: &str, body: Option<&[u8]>) -> Result<(u16, Vec<u8>), StationError> {
+    /// Takes (`true`) or gives up (`false`) transmit control; the holder afterwards.
+    pub fn lease(&self, take: bool) -> Result<Option<String>, StationError> {
+        let body = if take { "true" } else { "false" };
+        let (status, reply) =
+            self.request("POST", "/api/lease", Some((body.as_bytes(), "application/json")))?;
+        if status == 200 {
+            return serde_json::from_slice(&reply).map_err(|e| {
+                StationError::new("reply", format!("The station's reply was not understood: {e}"))
+            });
+        }
+        Err(failure(status, &reply))
+    }
+
+    /// Received audio from sample number `from` on: its rate, the number of its first
+    /// sample, and the samples (mono). Not heard until the station has been asked to
+    /// listen with a headset of `remote:headset`.
+    pub fn audio(&self, from: u64) -> Result<(u32, u64, Vec<f32>), StationError> {
+        let (status, reply) = self.request("GET", &format!("/api/audio?from={from}"), None)?;
+        if status != 200 {
+            return Err(failure(status, &reply));
+        }
+        let short = || StationError::new("reply", "The station's audio was not understood.");
+        let head = reply.get(..16).ok_or_else(short)?;
+        let rate = u32::from_le_bytes(head[0..4].try_into().map_err(|_| short())?);
+        let count = u32::from_le_bytes(head[4..8].try_into().map_err(|_| short())?) as usize;
+        let first = u64::from_le_bytes(head[8..16].try_into().map_err(|_| short())?);
+        let pcm = reply.get(16..16 + count * 2).ok_or_else(short)?;
+        let samples =
+            pcm.as_chunks::<2>().0.iter().map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0).collect();
+        Ok((rate, first, samples))
+    }
+
+    /// Sends microphone audio (mono) for a talk. `false` when the station is not
+    /// waiting for any.
+    pub fn mic(&self, rate: u32, samples: &[f32]) -> Result<bool, StationError> {
+        let pcm: Vec<u8> =
+            samples.iter().flat_map(|v| ((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()).collect();
+        let (status, reply) =
+            self.request("POST", &format!("/api/mic?rate={rate}"), Some((&pcm, "application/octet-stream")))?;
+        if status == 200 {
+            return Ok(reply == b"true");
+        }
+        Err(failure(status, &reply))
+    }
+
+    fn request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<(&[u8], &str)>,
+    ) -> Result<(u16, Vec<u8>), StationError> {
         let addrs = self.address.to_socket_addrs().map_err(unreachable)?;
         let mut last = None;
         let mut stream = None;
@@ -112,12 +162,12 @@ impl Remote {
         if !self.token.is_empty() {
             head.push_str(&format!("authorization: Bearer {}\r\n", self.token));
         }
-        if let Some(body) = body {
-            head.push_str(&format!("content-type: application/json\r\ncontent-length: {}\r\n", body.len()));
+        if let Some((body, kind)) = body {
+            head.push_str(&format!("content-type: {kind}\r\ncontent-length: {}\r\n", body.len()));
         }
         head.push_str("\r\n");
         let mut bytes = head.into_bytes();
-        bytes.extend_from_slice(body.unwrap_or_default());
+        bytes.extend_from_slice(body.map_or(&[][..], |(b, _)| b));
         stream.write_all(&bytes).map_err(unreachable)?;
         let mut reply = Vec::new();
         stream.take(MAX_REPLY as u64 + 1).read_to_end(&mut reply).map_err(unreachable)?;

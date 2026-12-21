@@ -6,6 +6,7 @@ import type { Profile } from "../../../packages/contracts/generated/Profile";
 import type { Snapshot } from "../../../packages/contracts/generated/Snapshot";
 import type { AudioDevice } from "../../../packages/contracts/generated/AudioDevice";
 import { desktop, lease, local, message, send } from "./api";
+import { hereDevices, hereListen, type HereDevices } from "./here";
 import { StationLocation } from "./StationChooser";
 import { PREF, pref, setPref } from "./prefs";
 import Icon, { type IconName } from "./icons";
@@ -93,6 +94,9 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower,
   const [rules, setRules] = useState<AlertRules | null>(null);
   const [inputs, setInputs] = useState<AudioDevice[]>([]);
   const [outputs, setOutputs] = useState<AudioDevice[]>([]);
+  // With the station elsewhere, "your" audio is this computer's, not the station's.
+  const [here, setHere] = useState<HereDevices>({ inputs: [], outputs: [] });
+  const loadHere = () => void hereDevices().then(setHere).catch((e) => setStatus(message(e)));
   const [audio, setAudio] = useState(() => ({
     input: pref(PREF.input), radioOutput: pref(PREF.radioOutput), radioLevel: pref(PREF.radioLevel, "10"),
     mic: pref(PREF.mic), headset: pref(PREF.headset), volume: pref(PREF.volume, "50"),
@@ -137,6 +141,7 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower,
     // Listing devices opens none of them.
     void run({ type: "list_audio_inputs" });
     void run({ type: "list_audio_outputs" });
+    if (!local()) loadHere();
   }, []);
 
   type TextKey = "name" | "callsign" | "grid" | "ntp_server";
@@ -161,7 +166,9 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower,
   };
 
   const listen = (output_id: string, volume: string) =>
-    void run({ type: "set_monitor", output_id: output_id || null, volume: Number(volume) / 100 });
+    local()
+      ? void run({ type: "set_monitor", output_id: output_id || null, volume: Number(volume) / 100 })
+      : void hereListen(output_id || null, Number(volume) / 100).then(() => setStatus("")).catch((e) => setStatus(message(e)));
   const device = (label: string, value: string, list: AudioDevice[], none: string, onChange: (v: string) => void) => (
     <label>
       {label}
@@ -339,10 +346,21 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower,
           </div>
           <div className="card">
             <h2><Icon name="headset" size={20} />Your audio</h2>
-            <p className="hint">What you talk into and listen on, for voice.</p>
+            <p className="hint">
+              {local()
+                ? "What you talk into and listen on, for voice."
+                : "What you talk into and listen on, for voice: this computer's, not the station's. The station sends what it hears here, and your microphone to it while you talk."}
+            </p>
+            {!local() && !here.inputs.length && (
+              <p className="hint">
+                {desktop
+                  ? "No microphone was found on this computer."
+                  : "This browser only allows a microphone on https or localhost, so only listening is offered. To talk, open the station through an SSH tunnel (see docs/remote.md) or use the desktop app."}
+              </p>
+            )}
             <div className="fields">
-              {device("Your microphone", audio.mic, inputs, "None", (v) => choose("mic", v))}
-              {device("Your headset (listen)", audio.headset, outputs, "Off", (v) => {
+              {device("Your microphone", audio.mic, local() ? inputs : here.inputs, "None", (v) => choose("mic", v))}
+              {device("Your headset (listen)", audio.headset, local() ? outputs : here.outputs, "Off", (v) => {
                 choose("headset", v);
                 listen(v, audio.volume);
               })}
@@ -358,6 +376,7 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower,
               <button onClick={() => {
                 void run({ type: "list_audio_inputs" });
                 void run({ type: "list_audio_outputs" });
+                if (!local()) loadHere();
               }}><Icon name="refresh" />Refresh devices</button>
               <span className="muted">Choices are saved as you make them.</span>
             </div>

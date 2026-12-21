@@ -101,6 +101,8 @@ fn needs(command: &Command) -> Role {
         | CloseSource
         | SelectAudioFrequency { .. }
         | SelectModule { .. }
+        // Plays received audio to a headset; it cannot reach the radio.
+        | SetMonitor { .. }
         | SetModuleSetting { .. }
         | SetFftSize { .. }
         | SaveContact { .. }
@@ -174,6 +176,9 @@ fn transmits(command: &Command) -> bool {
             | LinkDisconnect
             | HandKey { .. }
             | RequestTransmit { .. }
+            | ArmRadioTransmit { .. }
+            | TalkStart { .. }
+            | TalkHold
     )
 }
 
@@ -352,5 +357,29 @@ mod tests {
             g.authorise("a", Role::Operator, &admin_only, Some("9"), 62.0).unwrap_err().code,
             "forbidden"
         );
+    }
+
+    #[test]
+    fn arming_the_radio_and_talking_need_the_lease_but_listening_does_not() {
+        let mut g = gate();
+        let arm = Command::ArmRadioTransmit { output_id: "card".into(), level: 0.1, minutes: 5 };
+        let talk = Command::TalkStart { mic_id: "remote:mic".into() };
+        let listen = Command::SetMonitor { output_id: Some("remote:headset".into()), volume: 0.5 };
+        let (a, op) = g.identify(Some("a")).unwrap();
+        let (root, admin) = g.identify(Some("root")).unwrap();
+        // An operator may listen, but arming and talking are the administrator's.
+        assert!(g.authorise(&a, op, &listen, Some("1"), 0.0).is_ok());
+        assert_eq!(g.authorise(&a, op, &arm, Some("2"), 0.0).unwrap_err().code, "forbidden");
+        assert_eq!(g.authorise(&a, op, &talk, Some("3"), 0.0).unwrap_err().code, "forbidden");
+        // An administrator without control may not.
+        for (n, c) in [&arm, &talk, &Command::TalkHold].into_iter().enumerate() {
+            let id = format!("r{n}");
+            assert_eq!(g.authorise(&root, admin, c, Some(&id), 0.0).unwrap_err().code, "lease_required");
+        }
+        g.acquire(&root, admin, 0.0).unwrap();
+        for (n, c) in [&arm, &talk, &Command::TalkHold].into_iter().enumerate() {
+            let id = format!("s{n}");
+            assert!(g.authorise(&root, admin, c, Some(&id), 1.0).is_ok());
+        }
     }
 }

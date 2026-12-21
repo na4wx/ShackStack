@@ -33,11 +33,39 @@ never saved.
 
 - The radio, the sound card, the decoders and the logbook stay on the station's computer. The window is its screen: the
   audio input, radio and frequency you pick are the station's.
-- Nothing is sent to the radio's transmit side: the service never allows keying to a network client, so a remote
-  window cannot transmit. STOP TX still reaches it.
+- A remote window cannot transmit unless the station allows it (see "Transmitting from another computer"). STOP TX
+  always reaches the station.
 - Only plain `http://host:port` is understood, as the service has no TLS. To keep the token off the network, tunnel
   (`ssh -L 14747:127.0.0.1:14747 user@station`) and give the address `127.0.0.1:14747`.
 - A token needs the administrator role to connect the radio or tune it; an operator can choose modes and audio.
+
+## Sound and microphone on the computer you are at
+With the station elsewhere, "Your audio" in Settings > Audio lists *this* computer's devices, not the station's.
+- **Listening:** the station plays what it hears to a virtual headset (`remote:headset`) and the window fetches it
+  (`GET /api/audio`) and plays it on the speakers or headphones you chose. A browser offers only "This computer's
+  speakers"; the desktop app lists your real devices. After a station restart the window asks for the sound again.
+- **Talking:** while you hold the talk button the window sends your microphone (`POST /api/mic`) to a virtual
+  microphone (`remote:mic`) that the station's talk reads. It needs an administrator token and transmit control
+  (taken automatically when you press talk), and the station drops microphone audio unless a talk is open.
+- **Browsers and the microphone:** a browser only allows a microphone on https or localhost, and the service is plain
+  http. Reach it through an SSH tunnel, `ssh -L 14747:<station>:14747 <you>@<computer>`, and open
+  `http://localhost:14747`: that counts as local, so the microphone works. Listening needs no tunnel.
+- **Voice memories** are not recorded from a remote computer yet.
+
+### Transmitting from another computer
+Off by default: the service cannot key the radio, and talking goes to a test file. The operator at the station
+turns it on by starting the service with `--allow-radio-transmit` (it refuses without access tokens). Then an
+administrator holding transmit control can arm the radio from a window, exactly as at the station. The radio's own
+audio is a device on the station; the virtual headset and microphone can never be chosen as the radio or as a
+receive input.
+
+- An administrator has to connect the radio and choose its audio input. After that, an operator holding transmit
+  control can send typed and timed modes; voice needs an administrator.
+- A window takes transmit control by itself when you press talk or send. With two administrators, that takes it
+  from the other one and stops their transmission.
+- If the connection is lost, control lapses after 30 s and the station stops transmitting.
+- The connection is not encrypted. Anyone who captures a token can key your radio, so use an SSH tunnel or a VPN.
+- You are responsible for what an unattended station sends. This has only keyed a simulated radio.
 
 ## Starting at boot (Linux)
 A system unit running as the operator's account, with the `audio` and `dialout` groups, that starts
@@ -45,7 +73,7 @@ A system unit running as the operator's account, with the `audio` and `dialout` 
 audio choice: after a restart, connect them again from the window.
 
 ## Rules
-- Roles: viewer (look, STOP TX), operator (receive, log, transmit with the lease), administrator (everything).
+- Roles: viewer (look, listen, STOP TX), operator (receive, log, listen to the headset, transmit with the lease), administrator (everything, including voice and arming the radio when the service allows it).
 - One transmit lease, 30 s, renewed by any request from its holder. Lapse, release or takeover stops and disarms.
 - Every changing request carries a unique `x-shackstack-request-id`; repeats are refused.
 - Revoke by deleting the entry from `tokens.json` and restarting.
@@ -56,6 +84,8 @@ audio choice: after a restart, connect them again from the window.
 | GET /api/health | | `ok` (no sign-in) |
 | POST /api/command | `Command` JSON | `Reply` JSON, or `StationError` with 401/403/409/422 |
 | GET /api/spectrum?from=N | | binary: u32 generation, bins, rows, first sequence, then f32 dBFS (little endian) |
+| GET /api/audio?from=N | | binary: u32 rate, u32 count, u64 first sample number, then `count` samples as i16 (little endian); needs the headset to be `remote:headset` |
+| POST /api/mic?rate=R | raw i16 little-endian mono PCM | `true` if a talk took it; administrator holding the lease only |
 | POST /api/lease | `true` to take, `false` to release | current holder or null |
 
 Headers: `x-shackstack-client` (any value, required), `authorization: Bearer <token>`, `x-shackstack-request-id`.

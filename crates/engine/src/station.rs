@@ -223,6 +223,12 @@ impl Station {
                 return Ok(Reply::AudioInputs(inputs));
             }
             Command::StartLive { device_id } => {
+                if crate::remote_audio::is_remote_device(&device_id) {
+                    return Err(StationError::new(
+                        "audio",
+                        "That is the connecting computer, not a radio's audio.",
+                    ));
+                }
                 let capture = self.backend()?.open(&device_id).map_err(|e| StationError::new("audio", e))?;
                 let now = (self.clock)();
                 self.load(Source::from_capture(capture, now))?;
