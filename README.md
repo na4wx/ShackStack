@@ -28,8 +28,9 @@ from another computer.
   the fldigi modes, SSTV, weather fax, packet and APRS, ARDOP, FreeDV and M17.
 - **Operating aids:** a calling queue, repeated CQ and beacons, standard messages, macros, voice memories and
   contest logging.
-- **Radio control:** frequency and mode by CAT. On current Yaesu radios, also S meter, power out, ALC, SWR and a
-  power setting.
+- **Radio control:** a radio-style panel with a large frequency display and band and mode keys, over CAT. Choosing
+  an operating mode also sets the radio mode and tunes to where that mode is used. On
+  current Yaesu radios, also S meter, power meter, ALC, SWR and a power setting.
 - **Logbook:** country and distance lookup, confirmations, QSL cards and uploads to online logs.
 - **More:** maps, satellite passes, DX cluster, reception reports, Winlink, SDR and IQ receive, and on-device voice
   to text.
@@ -42,7 +43,8 @@ No radio? The app includes practice recordings, which it logs separately from yo
 |---|---|
 | [![Start screen with three setup steps](docs/screenshots/readme-start.png)](docs/screenshots/readme-start.png) | [![CW decoding with macro buttons](docs/screenshots/readme-cw-daylight.png)](docs/screenshots/readme-cw-daylight.png) |
 
-These are taken from practice recordings, with the test callsign `N0CALL`.
+These are taken from practice recordings with the test callsign `N0CALL`. The radio and its meter readings in
+the pictures are simulated.
 
 ## Status
 
@@ -61,9 +63,10 @@ The radio checks were made with a Yaesu FT-991A on Linux Mint 22, mostly through
 |---|:-:|---|
 | Audio from the radio's USB sound card | ✅ | 30 minutes with no lost samples; resumes after the cable is replugged |
 | CAT frequency and mode | ✅ | Read and set |
+| Tuning to a mode's usual frequency when you choose it | 🧪 | |
 | FT8 and FT4 decoding off air | ✅ | About 69% as many messages as WSJT-X in one FT8 comparison |
 | Other digital modes off air | 🧪 | |
-| S meter, power out, ALC, SWR and power setting | 🧪 | Current Yaesu only; meters have no units |
+| S meter, power out, ALC, SWR and power setting | 🧪 | Current Yaesu only; S units and watts are approximate, ALC and SWR have no units |
 | Other makes of radio | 🧪 | Icom, Kenwood, Elecraft, FT-817/818/857/897 |
 
 ### Transmit

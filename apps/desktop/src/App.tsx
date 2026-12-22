@@ -19,7 +19,7 @@ import { SdrPanel } from "./SdrBar";
 import Messages from "./Messages";
 import Operating from "./Operating";
 import Recorder from "./Recorder";
-import { ContactForm, ModulePanel, readDraft, useDraft } from "./panels";
+import { ContactForm, ModulePanel, readDraft, useDraft, usualDial } from "./panels";
 import StationPanel, { useContacts } from "./StationPanel";
 import SavedFrequencies from "./SavedFrequencies";
 import Settings, { type SettingsTab } from "./Settings";
@@ -201,6 +201,20 @@ export default function App() {
     if (c.type === "select_module") localStorage.setItem(PREF.mode, c.id);
     void run(c);
   };
+  /** The operator choosing a mode also sets the radio to it and to where that mode is used. */
+  const operate = async (id: string) => {
+    const wanted = snap?.modules.find((m) => m.manifest.id === id)?.manifest;
+    localStorage.setItem(PREF.mode, id);
+    await run({ type: "select_module", id });
+    // A recording has its own frequency, and the radio is left alone while one is open.
+    if (!wanted || (source && !source.live)) return;
+    const hz = usualDial(wanted.frequencies, dial);
+    if (snap?.rig?.connected) {
+      if (hz || wanted.radio_mode) await run({ type: "tune_radio", dial_hz: hz, mode: wanted.radio_mode || null });
+    } else if (hz) {
+      setTxSettings((t) => ({ ...t, dialMhz: (hz / 1e6).toFixed(6) }));
+    }
+  };
   /** Each practice recording is of one mode, so choose it too and start playing. */
   const startPractice = async (id: string) => {
     const mode = { "practice-receive": "cw", "ft8-offair": "ft8", "rtty-2125": "rtty", "packet-1200": "packet" }[id];
@@ -245,7 +259,7 @@ export default function App() {
     const list = snap.modules.filter((m) => m.enabled).map((m) => m.manifest.id);
     const at = list.indexOf(snap.active_module ?? "");
     const next = list[(at + by + list.length) % list.length];
-    if (next) chooseMode({ type: "select_module", id: next });
+    if (next) void operate(next);
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -297,38 +311,21 @@ export default function App() {
             </button>
           ))}
         </nav>
-        <span className="source">
-          {source && (source.live ? <strong className="live">● LIVE</strong> : <strong className="replay">⟲ REPLAY</strong>)}
-          <span className="source-name" title={source?.name}>{source?.name}</span>
-        </span>
-        <button className={`chip ${snap?.rig?.connected ? "good" : ""}`} onClick={() => openSettings("radio")}
-          title={snap?.rig?.connected ? "Radio connected" : snap?.rig?.error ?? "No radio connected. Click to set one up."}>
-          <span className="dot" />{snap?.rig?.connected ? "Radio" : "No radio"}
-        </button>
-        {desktop && (
-          <button className={`chip ${online ? "good" : "bad"}`} onClick={() => openSettings("station")}
-            title={remoteStation() ? `Running the station at ${remoteStation()}` : "Running this computer’s station"}>
-            <span className="dot" />{remoteStation() ?? "This computer"}
-          </button>
-        )}
-        <button className="chip identity" title="Your station" onClick={() => openSettings("station")}>
-          {snap?.profile.callsign || "Set callsign"}
-        </button>
+        <span className="spacer" />
         <Clock snap={snap} />
-        <button className="full" title="Full screen" aria-label="Full screen" onClick={() => void toggleFullscreen()}>
-          <Icon name="fullscreen" />
-        </button>
         <button className="stop" title="Ctrl/Cmd + ." onClick={() => void stopTx().catch(() => {})}>
           <Icon name="stop" />STOP TX
         </button>
       </header>
 
       {view === "operate" && (
-        <TuneBar snap={snap} manualHz={manualHz} chooseMode={(id) => chooseMode({ type: "select_module", id })}
+        <div className="radio-face">
+          {snap && <Meters snap={snap} run={run} />}
+        <TuneBar snap={snap} manualHz={manualHz} chooseMode={(id) => void operate(id)}
           setManualHz={(hz) => setTxSettings((t) => ({ ...t, dialMhz: (hz / 1e6).toFixed(6) }))}
           connectRadio={() => openSettings("radio")} />
+        </div>
       )}
-      {view === "operate" && snap && <Meters snap={snap} run={run} />}
 
       <main>
         {view === "map" && <MapView startPractice={!source || !source.live} theme={theme} />}
@@ -450,6 +447,23 @@ export default function App() {
         <strong>
           {!source ? "IDLE" : source.live ? (source.fault ? "✖ INPUT LOST" : "● RX live") : snap?.playing ? "⟲ REPLAY · playing" : "⟲ REPLAY · paused"}
         </strong>
+        <span className="source">
+          {source && (source.live ? <strong className="live">● LIVE</strong> : <strong className="replay">⟲ REPLAY</strong>)}
+          <span className="source-name" title={source?.name}>{source?.name}</span>
+        </span>
+        <button className={`chip ${snap?.rig?.connected ? "good" : ""}`} onClick={() => openSettings("radio")}
+          title={snap?.rig?.connected ? "Radio connected" : snap?.rig?.error ?? "No radio connected. Click to set one up."}>
+          <span className="dot" />{snap?.rig?.connected ? "Radio" : "No radio"}
+        </button>
+        {desktop && (
+          <button className={`chip ${online ? "good" : "bad"}`} onClick={() => openSettings("station")}
+            title={remoteStation() ? `Running the station at ${remoteStation()}` : "Running this computer’s station"}>
+            <span className="dot" />{remoteStation() ?? "This computer"}
+          </button>
+        )}
+        <button className="chip identity" title="Your station" onClick={() => openSettings("station")}>
+          {snap?.profile.callsign || "Set callsign"}
+        </button>
         {pref(PREF.headset) && (
           <Volume onChange={(percent) => {
             muted.current = false;
@@ -465,6 +479,9 @@ export default function App() {
         {!!snap?.alerts.length && <span className="alert" title={snap.alerts.join("\n")}>🔔 {snap.alerts[snap.alerts.length - 1]}</span>}
         {error && <span className="warn">⚠ {error}</span>}
         {!online && <span className="warn">⚠ Station service unreachable — state shown may be stale</span>}
+        <button className="full" title="Full screen" aria-label="Full screen" onClick={() => void toggleFullscreen()}>
+          <Icon name="fullscreen" />
+        </button>
       </footer>
 
     </div>

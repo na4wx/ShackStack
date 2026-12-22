@@ -102,5 +102,8 @@ quick actions; an APRS position-beacon builder; WSPR's random transmit percentag
 ## Radio meters and power (2026-12-21): simulated radio only
 S meter, power out, ALC, SWR and the power setting for current Yaesu radios, from the FT-991A CAT manual (a copy at
 rigpix.com). Tested with simulated radios only. To check on the FT-991A: that the meters move, that the transmit
-meters appear while keyed (dummy load, low power), and that the power slider changes the radio. Meters are shown
-unscaled because the manual gives no conversion, so there is no high-SWR warning. Other makes are not read.
+meters appear while keyed (dummy load, low power), and that the power slider changes the radio. The manual gives no
+conversion. S units and watts come from Hamlib's FT-991 tables (`apps/desktop/src/calibration.ts`; the S table is
+marked unconfirmed there) and have not been compared with the radio's own meters. Other Yaesu models use the same
+tables, which will be wrong for watts on a 200 W FTDX101MP. ALC and SWR are unscaled, so there is no high-SWR
+warning. Other makes are not read.

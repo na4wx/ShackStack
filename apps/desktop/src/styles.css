@@ -494,10 +494,99 @@ button.quiet { border-style: dashed; color: var(--muted); }
 }
 
 /* The radio's meters and power, in one slim line under the frequency. */
-.meters { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 3px 12px; background: var(--panel); border-bottom: 1px solid var(--edge); font-size: 12px; }
-.meter, .meters label { display: inline-flex; align-items: center; gap: 6px; }
-.meter meter { width: 120px; height: 12px; }
-.meters .power { margin-left: auto; }
+.meters label { display: inline-flex; align-items: center; gap: 6px; }
 .meters input[type="range"] { width: 140px; }
 /* A filled queue scrolls the send box before it squeezes the decodes. */
 @media (min-height: 700px) { .activity > .panel:has(.decodes) { min-height: 230px; } }
+
+/* The top bar holds only where you are and STOP; station status sits along the bottom. */
+.topbar .spacer { flex: 1; }
+.statusbar .source { flex: 0 1 auto; }
+.statusbar .chip, .statusbar .full { min-height: 20px; padding: 0 9px; font-size: 11px; }
+.statusbar .full { margin-left: auto; }
+
+/* The operating screen's front panel: tuning beside a radio-style meter display. */
+.radio-face {
+  --lit: #7fe6ff; --dim: #16262c; --hot: #ff5a4a; --ink: #9fc3cc; --lcd: #070b0d; --keycap: #0f181c; --rim: #243a42;
+  display: flex; flex-wrap: wrap; flex: none; align-items: stretch; background: var(--lcd); color: var(--ink);
+  border-bottom: 1px solid var(--edge);
+}
+.radio-face > .tuning { flex: 1 1 520px; border-bottom: 0; }
+.radio-face > .tuning { background: transparent; }
+/* One grid: labels on one line, controls one height, both rows edge to edge and level with the meters. */
+.radio-face > .tuning { --control: 48px; align-items: flex-start; align-content: space-between; padding: 6px 12px; }
+.radio-face .tuning > .field, .radio-face .tuning > .frequency, .radio-face .tuning > label { display: flex; flex-direction: column; gap: 3px; margin: 0; }
+.radio-face .tuning .label { line-height: 14px; }
+.radio-face .tuning > .frequency { flex: 1 1 auto; }
+.radio-face .tuning .frequency .row { align-items: stretch; }
+.radio-face .tuning .frequency form { display: flex; flex: 1; }
+.radio-face .tuning .frequency input.big { flex: 1; text-align: center; }
+.radio-face .tuning .frequency input.big, .radio-face .tuning button.step, .radio-face .tuning button.mode, .radio-face .tuning > label select,
+.radio-face .tuning > button { height: var(--control); min-height: var(--control); }
+.radio-face .tuning > button { align-self: flex-start; margin-top: 17px; }
+.radio-face .tuning .keys { justify-content: space-between; }
+/* Narrower windows: a smaller meter panel and tighter controls keep the top row on one line. */
+@media (min-width: 1101px) and (max-width: 1340px) and (min-height: 761px) {
+  .radio-face .lcd-scale span:nth-child(7) { display: none; }
+  .radio-face .meters { flex: 0 0 310px; }
+  .radio-face > .tuning { flex-basis: 0; gap: 8px 10px; }
+  .radio-face .tuning .mono.big { font-size: 28px; width: 11.5ch; }
+  .radio-face .tuning .modepicker > .mode { min-width: 110px; }
+  .radio-face .tuning .presets select { max-width: 108px; }
+  .radio-face .tuning > label:not(.presets) select { max-width: 96px; }
+}
+/* Menus that open out of the display keep the theme's own colors. */
+.radio-face .modelist, .radio-face .repeater { color: var(--text); }
+.radio-face .tuning .label { color: var(--ink); }
+.radio-face .tuning .mono.big { background: transparent; color: var(--lit); border-color: transparent; font-size: 34px; width: 13ch; letter-spacing: .02em; text-shadow: 0 0 10px color-mix(in srgb, var(--lit) 55%, transparent); }
+.radio-face .tuning .mono.big:disabled { opacity: .7; }
+.radio-face .tuning .mono.big:hover:not(:disabled), .radio-face .tuning .mono.big:focus { border-color: var(--rim); }
+.radio-face .tuning button.mode, .radio-face .tuning select, .radio-face .tuning button.step, .radio-face .tuning .key {
+  background: var(--keycap); color: var(--lit); border: 1px solid var(--rim); border-radius: 4px; font-weight: 700;
+}
+.radio-face .tuning .keys { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: 6px 18px; }
+.radio-face .tuning .keyrow { display: flex; flex-wrap: wrap; gap: 3px; }
+.radio-face .tuning .key { min-width: 32px; min-height: 26px; padding: 0 6px; font-size: 11px; letter-spacing: .03em; }
+.radio-face .tuning .key[aria-pressed="true"] { background: var(--lit); border-color: var(--lit); color: var(--lcd); box-shadow: 0 0 8px var(--lit); }
+.radio-face .tuning .key:disabled { opacity: .5; }
+.meters {
+  display: flex; flex-direction: column; flex: 1 1 340px; max-width: 520px; justify-content: center; gap: 2px;
+  margin: 6px 0 6px 12px; padding: 6px 12px; border: 1px solid #1d2a30; border-radius: var(--radius);
+  background: var(--lcd); color: var(--ink); font-size: 12px;
+}
+[data-theme="night"] .radio-face { --lit: #dd4a40; --dim: #240808; --hot: #ff8a80; --ink: #cc5a50; --lcd: #050000; --keycap: #120404; --rim: #3a0f0c; }
+.lcd-row { display: flex; align-items: flex-end; gap: 8px; }
+.lcd-row.idle { opacity: .55; }
+.lcd-label { width: 30px; font-weight: 800; letter-spacing: .06em; font-size: 10px; }
+.lcd-gauge { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lcd-scale { position: relative; height: 11px; font-size: 9px; }
+.lcd-scale span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.lcd-scale span:last-child { transform: translateX(-100%); }
+.lcd-scale:empty { height: 2px; }
+.lcd-segments { display: flex; gap: 2px; height: 9px; }
+.lcd-segments i { flex: 1; background: var(--dim); }
+.lcd-segments i.on { background: var(--lit); box-shadow: 0 0 4px var(--lit); }
+.lcd-segments i.on.red { background: var(--hot); box-shadow: 0 0 4px var(--hot); }
+.lcd-readout { width: 52px; text-align: right; font-weight: 700; color: var(--lit); line-height: 1; }
+.lcd-note { font-size: 10px; }
+.meters .power { align-self: flex-start; margin: 2px 0 0; }
+.meters > label { color: var(--ink); }
+/* Short or narrow screens: one slim line under the tuning controls, with only the bars that are measuring. */
+@media (max-height: 760px), (max-width: 1100px) {
+  .radio-face .tuning .mono.big { font-size: 24px; }
+  .radio-face > .tuning { --control: 36px; align-content: flex-start; }
+  .radio-face .tuning .keys { align-self: center; }
+  .radio-face .tuning .keys { flex-wrap: nowrap; overflow-x: auto; }
+  .radio-face .tuning .keys .label { display: none; }
+  .radio-face .tuning .keyrow { flex-wrap: nowrap; }
+  .radio-face .tuning .key { min-width: 28px; min-height: 22px; }
+  .meters { order: 1; flex-direction: row; flex-basis: 100%; max-width: none; align-items: center; gap: 14px; margin: 0 12px 4px; padding-block: 2px; }
+  .meters .lcd-row { flex: 1; }
+  .meters:not(.sending) .lcd-row:nth-child(n + 2), .meters.sending .lcd-row:first-child { display: none; }
+  .meters .power { align-self: center; margin: 0; }
+  .lcd-note, .meters > label.check { display: none; }
+}
+/* Smallest screens: the bars alone, without their scales. */
+@media (max-height: 540px) {
+  .lcd-scale, .meters .power { display: none; }
+}

@@ -22,6 +22,8 @@ const BAND_START: Record<string, number> = {
   "17m": 18_130_000, "15m": 21_300_000, "12m": 24_950_000, "10m": 28_400_000, "6m": 50_125_000,
   "2m": 146_520_000, "70cm": 446_000_000,
 };
+/** Key caps, as printed on a radio. */
+const MODE_KEYS: Record<string, string> = { "data-usb": "DATA-U", "data-lsb": "DATA-L", "data-fm": "DATA-FM" };
 const STEPS = [10, 100, 500, 1000, 5000, 12500, 25000, 100000];
 
 const format = (hz: number) => `${(hz / 1e6).toFixed(3)} ${String(hz % 1000).padStart(3, "0")}`;
@@ -112,16 +114,6 @@ export default function TuneBar({ snap, manualHz, setManualHz, chooseMode, conne
           {STEPS.map((s) => <option key={s} value={s}>{s >= 1000 ? `${s / 1000} kHz` : `${s} Hz`}</option>)}
         </select>
       </label>
-      <label>
-        <span className="label">Band</span>
-        <select aria-label="Band" value={band} disabled={locked} onChange={(e) => {
-          const usual = inBand(e.target.value);
-          tune(usual ?? BAND_START[e.target.value], usual ? active?.radio_mode || null : null);
-        }}>
-          {!band && <option value="">—</option>}
-          {BANDS.map((b) => <option key={b}>{b}</option>)}
-        </select>
-      </label>
       {!!active?.frequencies.length && (
         <label className="presets">
           <span className="label">{active.name} frequencies</span>
@@ -134,20 +126,39 @@ export default function TuneBar({ snap, manualHz, setManualHz, chooseMode, conne
           </select>
         </label>
       )}
-      {(rig || recorded?.radio_mode) && (
-      <label>
-        <span className="label">Radio mode</span>
-        {rig ? (
-          <select aria-label="Radio mode" value={REPORTED[rig.mode ?? ""] ?? ""} disabled={locked}
-            onChange={(e) => void run({ type: "tune_radio", dial_hz: null, mode: e.target.value })}>
-            {!REPORTED[rig.mode ?? ""] && <option value="">{rig.mode}</option>}
-            {RADIO_MODES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select>
-        ) : (
-          <span>{recorded?.radio_mode}</span>
+      <div className="keys">
+        <div className="field">
+          <span className="label">Band</span>
+          <span className="keyrow" role="group" aria-label="Band">
+            {BANDS.map((b) => (
+              <button key={b} type="button" className="key" aria-pressed={!!dial && b === band} disabled={locked} title={b}
+                onClick={() => {
+                  const usual = inBand(b);
+                  tune(usual ?? BAND_START[b], usual ? active?.radio_mode || null : null);
+                }}>
+                {b === "70cm" ? b : b.slice(0, -1)}
+              </button>
+            ))}
+          </span>
+        </div>
+        {(rig || recorded?.radio_mode) && (
+          <div className="field">
+            <span className="label">Radio mode{rig && !REPORTED[rig.mode ?? ""] && rig.mode ? `: ${rig.mode}` : ""}</span>
+            {rig ? (
+              <span className="keyrow" role="group" aria-label="Radio mode">
+                {RADIO_MODES.map(([id, name]) => (
+                  <button key={id} type="button" className="key" aria-pressed={REPORTED[rig.mode ?? ""] === id} title={name}
+                    disabled={locked} onClick={() => void run({ type: "tune_radio", dial_hz: null, mode: id })}>
+                    {MODE_KEYS[id] ?? name}
+                  </button>
+                ))}
+              </span>
+            ) : (
+              <span className="keyrow">{recorded?.radio_mode}</span>
+            )}
+          </div>
         )}
-      </label>
-      )}
+      </div>
       {fm && rig && !can && <span className="muted">Set repeater shift and tone on the radio.</span>}
       {fm && can && (
         <button aria-expanded={fmOpen} onClick={() => setFmOpen(!fmOpen)}><Icon name="antenna" />Repeater…</button>

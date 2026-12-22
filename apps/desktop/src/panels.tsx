@@ -13,6 +13,18 @@ import TranscriptView from "./VoiceText";
 export const BANDS = ["160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m", "2m", "70cm"];
 const EDGES = [2e6, 4e6, 5.45e6, 7.3e6, 10.15e6, 14.35e6, 18.168e6, 21.45e6, 24.99e6, 29.7e6, 54e6, 148e6, 450e6];
 export const bandOf = (hz: number) => BANDS[EDGES.findIndex((e) => hz <= e)] ?? "20m";
+
+/** Where to go when a mode is chosen: its usual frequency on the band you are on, else its nearest one.
+ * `null` when the mode has none. */
+export function usualDial(dials: number[], from: number): number | null {
+  if (!dials.length) return null;
+  if (dials.includes(from)) return from;
+  const here = from ? dials.find((hz) => bandOf(hz) === bandOf(from)) : undefined;
+  if (here) return here;
+  const at = from || 14_074_000;
+  const distance = (hz: number) => Math.abs(Math.log(hz / at));
+  return dials.reduce((best, hz) => (distance(hz) < distance(best) ? hz : best));
+}
 const MODES = [
   "CW", "USB", "LSB", "AM", "FM", "FT8", "FT4", "JS8", "RTTY", "PSK31", "PSK63", "PSK125", "PSK250", "PSK500", "QPSK31", "QPSK63", "QPSK125", "QPSK250", "QPSK500", "PSK", "PKT", "MFSK4", "MFSK8", "MFSK11", "MFSK16", "MFSK22", "MFSK31", "MFSK32", "MFSK64", "MFSK128", "MFSK64L", "MFSK128L", "OLIVIA", "CONTESTIA", "DOMINOEX", "THOR", "MT63", "THROB", "JT65", "JT9", "Q65", "FST4", "FST4W", "MSK144", "WSPR",
 ];

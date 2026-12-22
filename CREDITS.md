@@ -2,7 +2,7 @@
 
 ShackStack's FT8/FT4 decoding is built on **ft8_lib** by Karlis Goba (MIT), with **KISS FFT** by Mark Borgerding
 (BSD-3-Clause). The FT8 and FT4 protocols were designed by Steve Franke (K9AN), Bill Somerville (G4WJS) and
-Joe Taylor (K1JT) and published in QEX (2020). No Hamlib code is used.
+Joe Taylor (K1JT) and published in QEX (2020). No Hamlib code is used for them, and ShackStack does not depend on Hamlib.
 
 The full list of other components is produced by `python3 tools/notices.py`.
 
@@ -52,6 +52,9 @@ c331e9c). The speech models are OpenAI's Whisper models (MIT), downloaded only i
 - cty.dat country file by Jim Reisert, AD1C (https://www.country-files.com/), under the permission notice
   in `crates/services/vendor/cty/`.
 - Map coastlines: Natural Earth (public domain).
+- The S-meter and power-meter calibration points in `apps/desktop/src/calibration.ts` are Hamlib's, from
+  `rigs/yaesu/ft991.h` at commit 928392489c260a795b812f3ffd9766cd3b06a2d5 (LGPL-2.1-or-later; (C) Frank
+  Singleton, Nate Bargmann, Stephane Fillod; the power table is credited there to FLRig, W1HKJ).
 
 ## ft8_lib licence
 
