@@ -499,3 +499,5 @@ button.quiet { border-style: dashed; color: var(--muted); }
 .meter meter { width: 120px; height: 12px; }
 .meters .power { margin-left: auto; }
 .meters input[type="range"] { width: 140px; }
+/* A filled queue scrolls the send box before it squeezes the decodes. */
+@media (min-height: 700px) { .activity > .panel:has(.decodes) { min-height: 230px; } }

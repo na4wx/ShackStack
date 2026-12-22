@@ -30,7 +30,8 @@ interface Props {
 
 function rgb(name: string): [number, number, number] {
   const value = name.startsWith("#") ? name : getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  const hex = value.slice(1);
+  // The release build shortens #ffffff to #fff.
+  const hex = value.length === 4 ? value.slice(1).replace(/./g, "$&$&") : value.slice(1);
   return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
 }
 

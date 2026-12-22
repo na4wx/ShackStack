@@ -1,86 +1,114 @@
 # ShackStack
 
-An amateur radio station application for desktop, with a headless service.
+**An amateur radio station in one app: decode, transmit, tune the radio and keep the log.**
 
-Over 200 operating modes ([list](docs/MODES.md)) from a sound card, a recording or an SDR, with a logbook and
-radio control. It runs on macOS, Windows and Linux. Installers are on the
-[releases page](https://github.com/na4wx/ShackStack/releases); they are unsigned, and the newest code on `main`
-may be ahead of them.
+[![CI](https://github.com/na4wx/ShackStack/actions/workflows/ci.yml/badge.svg)](https://github.com/na4wx/ShackStack/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/na4wx/ShackStack?include_prereleases)](https://github.com/na4wx/ShackStack/releases)
+[![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
-**This is an early build.** Transmit has had very little use on a real radio: do the
-[first test](docs/bench-checklist.md) into a dummy load at low power.
+> [!WARNING]
+> **Early build.** Transmit has had very little use on a real radio. Do the
+> [first test](docs/bench-checklist.md) into a dummy load at low power.
 
-## Working
+![FT8 decodes with country and distance, the calling queue and the log](docs/screenshots/readme-ft8.png)
 
-### Checked on a real radio
-Receive only, with a Yaesu FT-991A on Linux Mint 22, mostly through the headless service
+## Contents
+
+[Overview](#overview) · [Screenshots](#screenshots) · [Status](#status) · [Install](#install) ·
+[Build from source](#build-from-source) · [Remote station](#remote-station) · [Roadmap](#roadmap) ·
+[Troubleshooting](#troubleshooting) · [Documentation](#documentation)
+
+## Overview
+
+ShackStack takes audio from your radio's sound card, a recording or an SDR, and puts the whole station on one
+screen. It runs as a desktop app on macOS, Linux and Windows, or as a headless service you use from a browser or
+from another computer.
+
+- **Over 200 operating modes** ([list](docs/MODES.md)): FT8, FT4 and the other WSJT-X modes, JS8, PSK, RTTY, CW,
+  the fldigi modes, SSTV, weather fax, packet and APRS, ARDOP, FreeDV and M17.
+- **Operating aids:** a calling queue, repeated CQ and beacons, standard messages, macros, voice memories and
+  contest logging.
+- **Radio control:** frequency and mode by CAT. On current Yaesu radios, also S meter, power out, ALC, SWR and a
+  power setting.
+- **Logbook:** country and distance lookup, confirmations, QSL cards and uploads to online logs.
+- **More:** maps, satellite passes, DX cluster, reception reports, Winlink, SDR and IQ receive, and on-device voice
+  to text.
+
+No radio? The app includes practice recordings, which it logs separately from your real contacts.
+
+## Screenshots
+
+| Start screen | Keyboard modes, daylight theme |
+|---|---|
+| [![Start screen with three setup steps](docs/screenshots/readme-start.png)](docs/screenshots/readme-start.png) | [![CW decoding with macro buttons](docs/screenshots/readme-cw-daylight.png)](docs/screenshots/readme-cw-daylight.png) |
+
+These are taken from practice recordings, with the test callsign `N0CALL`.
+
+## Status
+
+| Mark | Meaning |
+|:-:|---|
+| ✅ | Checked on a real radio |
+| 🧪 | Built, tested only with recordings, simulations or its own signals. Try it before you rely on it |
+| 🚧 | Not built yet |
+
+The radio checks were made with a Yaesu FT-991A on Linux Mint 22, mostly through the headless service
 ([details](docs/BLOCKERS.md)).
 
-- Live audio from the radio's USB sound card: 30 minutes with no lost samples.
-- CAT: reading frequency and mode over the same 30 minutes, and setting both.
-- FT8 and FT4 decoding off air. In one FT8 comparison it decoded about 69% as many messages as WSJT-X.
-- Audio resuming by itself after the USB cable is unplugged.
+### Receive and radio control
 
-Transmit has had one short test: one FT8 CQ, sent twice at low power from the headless service, with the radio
-reporting that it was transmitting. Reception of it by another station was not checked.
+| Feature | Status | Notes |
+|---|:-:|---|
+| Audio from the radio's USB sound card | ✅ | 30 minutes with no lost samples; resumes after the cable is replugged |
+| CAT frequency and mode | ✅ | Read and set |
+| FT8 and FT4 decoding off air | ✅ | About 69% as many messages as WSJT-X in one FT8 comparison |
+| Other digital modes off air | 🧪 | |
+| S meter, power out, ALC, SWR and power setting | 🧪 | Current Yaesu only; meters have no units |
+| Other makes of radio | 🧪 | Icom, Kenwood, Elecraft, FT-817/818/857/897 |
 
-### Built, but only tested with recordings, simulations or its own signals
-These are in the app, but don't rely on them until you have tried them.
+### Transmit
 
-- **Transmit:** push to talk, typed and timed modes, voice memories, STOP TX and a time-out timer. PTT by CAT,
-  RTS, DTR or VOX.
-- **Modes:** FT8/FT4 contacts with auto sequencing, the other WSJT-X modes, JS8, PSK, RTTY, CW receive, the
-  fldigi modes, SSTV and weather fax, packet and APRS, ARDOP, FreeDV and M17.
-- **Operating aids:** a calling queue for FT8, FT4 and the other modes with a guided exchange, repeated CQ and
-  beacon sending, FT8 standard messages, editable macros, and country and distance on decodes.
-- **Radio meters and power (current Yaesu radios):** S meter, power out, ALC and SWR, shown unscaled, and a power
-  setting that can be remembered per mode.
-- **Logbook:** contest logging, confirmations, QSL cards, and uploads to online logs.
-- **Network:** DX cluster, reception reports and Winlink mail.
-- **Station:** maps, satellite passes, saved frequencies, SDR and IQ receive, antenna and amplifier control.
-- **Extras:** on-device voice to text for FM, AM and SSB, a signal inspector, and a low power setting for
-  small computers.
-- **Remote use:** a web interface for the headless service, and the desktop app as the screen for another
-  computer's station, with that station's sound on your speakers. Transmitting from either is off unless the
-  station service is started with `--allow-radio-transmit` ([read this first](docs/remote.md)).
+| Feature | Status | Notes |
+|---|:-:|---|
+| Sending FT8 | ✅ | One short test only: a CQ sent twice at low power. Reception elsewhere was not checked |
+| Push to talk, typed and timed modes, voice memories | 🧪 | PTT by CAT, RTS, DTR or VOX |
+| STOP TX and time-out timer | 🧪 | |
+| FT8/FT4 auto sequencing and calling queue | 🧪 | |
+| Repeated CQ and beacons | 🧪 | |
 
-## To be built
+### Station and network
 
-- FT8 Fox/Hound, and the Field Day, RTTY Roundup, EU VHF and WW contest messages.
-- OFDM-3500, SCAMP OOK, SCAMP FSK fast and FreeDV 2020.
-- Built-in TLS for remote access, and signed installers.
-- Offline maps with roads and regions, and propagation (MUF) estimates.
-- Starting an antenna tuning cycle from the app (the tuner can already be switched in or out), and vendor amplifier and switch protocols.
-- Elecraft repeater settings, and cross-band and HF split.
-- MIDI controllers in the Linux and Windows desktop apps.
-- A WebGL waterfall, plugin screens and per-plugin permissions.
-- FT8 and FT4 separate transmit and receive frequencies, a receive-frequency pane, and highlighting of new
-  countries and grids.
-- A JS8 list of stations heard, an APRS position-beacon builder and WSPR's random transmit percentage.
-- Meters and power control for other makes, Kenwood TS-480/590 split, and blocking transmit on high SWR.
-- Sending FSQ pictures and the other FSQ commands, DCS send-only on the IC-7100, battery status on Windows, and
-  protocol versioning.
+| Feature | Status |
+|---|:-:|
+| Logbook, contest logging, confirmations, QSL cards, uploads | 🧪 |
+| DX cluster, reception reports, Winlink | 🧪 |
+| Maps, satellite passes, SDR receive, antenna and amplifier control | 🧪 |
+| Web interface, and the desktop app as a remote screen | 🧪 |
 
-Still to be proven, rather than built: transmit on a real radio beyond that one test, the queue, repeat, meters
-and power control, the other digital modes off air, other radios, and the desktop app on real Windows and Linux
-machines.
+### Platforms
 
-VARA, D-STAR, DMR, Fusion and PACTOR are not planned: they need proprietary software or hardware.
+| Platform | State |
+|---|---|
+| Linux | Used with a real radio, mostly as the headless service |
+| macOS (Apple Silicon) | Built and used locally; no radio checks recorded |
+| Windows | Built and tested in CI only |
 
-## Linux USB audio
-If a radio's sound card keeps disconnecting and the kernel log repeats `reset full-speed USB device`, the
-cause may be outside ShackStack. On one FT-991A it was the `usbhid` driver claiming the codec's HID interface,
-and the radio's audio also ran slow until its cable was moved to a port directly on the PC. See B2 and B21 in
-[blockers](docs/BLOCKERS.md).
+## Install
 
-## Quick start
+Download an installer from the [releases page](https://github.com/na4wx/ShackStack/releases). Installers are
+**unsigned**, so your system will warn you, and they can be behind the `main` branch. For the newest features,
+build from source.
 
-Needs C, C++ and Fortran compilers (for the decoders), Rust 1.97+, Node 24+ (with corepack) and Python 3 (only to regenerate fixtures).
+## Build from source
 
-- macOS (tested on Apple Silicon): Xcode command line tools and `brew install gcc` (gfortran).
-- Linux (Debian 12, Ubuntu 22.04 or newer): Tauri 2 packages, on Debian `libwebkit2gtk-4.1-dev libasound2-dev build-essential
-  gfortran libssl-dev librsvg2-dev libayatana-appindicator3-dev`.
-- Windows (built and tested in CI only): MSVC build tools, LLVM `clang-cl` and WebView2.
+You need C, C++ and Fortran compilers, Rust 1.97 or newer and Node 24 or newer (with corepack).
+Python 3 is needed only to regenerate test fixtures.
+
+| System | Also install |
+|---|---|
+| macOS | Xcode command line tools and `brew install gcc` |
+| Debian 12, Ubuntu 22.04 or newer | `libwebkit2gtk-4.1-dev libasound2-dev build-essential gfortran libssl-dev librsvg2-dev libayatana-appindicator3-dev` |
+| Windows | MSVC build tools, LLVM `clang-cl` and WebView2 |
 
 ```bash
 corepack pnpm run bootstrap
@@ -90,26 +118,59 @@ corepack pnpm run bootstrap
 corepack pnpm run dev
 ```
 
-Headless service plus browser UI instead of the desktop shell:
+To run the headless service with the browser interface instead:
 
 ```bash
 corepack pnpm run dev:web
 ```
 
-Without access tokens the service is loopback only with no sign-in. See [remote use](docs/remote.md).
+## Remote station
 
-## Credits
+Run the service on the computer at the radio, then connect from a browser or the desktop app on another one. You
+hear the station's audio on your own speakers.
 
-FT8/FT4 decoding is built on ft8_lib (MIT) and KISS FFT (BSD-3-Clause); see [CREDITS.md](CREDITS.md).
+- Transmit is **off** unless the service is started with `--allow-radio-transmit`.
+- Without access tokens the service accepts only connections from its own computer.
+- There is no built-in encryption, so use SSH or a VPN across networks you don't trust.
+- Run the same version on both computers.
 
-## Documents
-- [Demo walkthrough](docs/DEMO.md)
-- [Progress and next step](docs/PROGRESS.md)
-- [Plan](docs/PLAN.md) and [feature ledger](docs/feature-ledger.md)
-- [Architecture decisions](docs/adr/0001-architecture.md)
-- [Blockers](docs/BLOCKERS.md) and [bench checklist](docs/bench-checklist.md)
-- [Remote use and API](docs/remote.md), [plugin SDK](sdk/README.md), [packaging](docs/packaging.md)
-- [Dependencies and licensing](docs/dependencies.md)
+Read [remote use](docs/remote.md) before setting it up.
 
-## License
-ShackStack is licensed GPL-3.0-or-later (`LICENSE`).
+## Roadmap
+
+Everything here is 🚧 not built.
+
+| Area | Planned |
+|---|---|
+| FT8 and FT4 | Fox/Hound; Field Day, RTTY Roundup, EU VHF and WW contest messages; separate transmit and receive frequencies; a receive-frequency pane; new country and grid highlighting |
+| Other modes | OFDM-3500, SCAMP OOK, SCAMP FSK fast, FreeDV 2020; JS8 heard-stations list; APRS position beacon builder; WSPR random transmit percentage; FSQ pictures and remaining commands |
+| Radio control | Meters and power for other makes; tuning cycle for the antenna tuner; Elecraft repeater settings; cross-band, HF and TS-480/590 split; DCS send-only on the IC-7100; transmit block on high SWR; vendor amplifier and switch protocols |
+| Maps and propagation | Offline roads and regions; MUF estimates |
+| Platform | Built-in TLS; signed installers; MIDI on Linux and Windows desktop; battery status on Windows |
+| Extending | WebGL waterfall; plugin screens and permissions; protocol versioning |
+
+**Not planned:** VARA, D-STAR, DMR, Fusion and PACTOR, which need proprietary software or hardware.
+
+## Troubleshooting
+
+**Linux: the radio's sound card keeps disconnecting.** If the kernel log repeats `reset full-speed USB device`,
+the cause may be outside ShackStack. On one FT-991A it was the `usbhid` driver claiming the codec's HID interface,
+and the audio also ran slow until the cable was moved to a port directly on the PC. See B2 and B21 in
+[blockers](docs/BLOCKERS.md).
+
+## Documentation
+
+| For operators | For developers |
+|---|---|
+| [Modes](docs/MODES.md) | [Plan](docs/PLAN.md) and [feature ledger](docs/feature-ledger.md) |
+| [Demo walkthrough](docs/DEMO.md) | [Architecture decisions](docs/adr/0001-architecture.md) |
+| [First transmit test](docs/bench-checklist.md) | [Progress](docs/PROGRESS.md) and [blockers](docs/BLOCKERS.md) |
+| [Remote use and API](docs/remote.md) | [Plugin SDK](sdk/README.md) and [packaging](docs/packaging.md) |
+| | [Dependencies and licensing](docs/dependencies.md) |
+
+## Credits and license
+
+FT8/FT4 decoding is built on ft8_lib (MIT) and KISS FFT (BSD-3-Clause). Other modes use code from WSJT-X, fldigi,
+JS8Call and more; see [CREDITS.md](CREDITS.md).
+
+ShackStack is licensed under [GPL-3.0-or-later](LICENSE).
