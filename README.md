@@ -7,7 +7,7 @@ radio control. It runs on macOS, Windows and Linux. Installers are on the
 [releases page](https://github.com/na4wx/ShackStack/releases); they are unsigned, and the newest code on `main`
 may be ahead of them.
 
-**This is an early build.** It has never keyed a real transmitter: do the
+**This is an early build.** Transmit has had very little use on a real radio: do the
 [first test](docs/bench-checklist.md) into a dummy load at low power.
 
 ## Working
@@ -21,6 +21,9 @@ Receive only, with a Yaesu FT-991A on Linux Mint 22, mostly through the headless
 - FT8 and FT4 decoding off air. In one FT8 comparison it decoded about 69% as many messages as WSJT-X.
 - Audio resuming by itself after the USB cable is unplugged.
 
+Transmit has had one short test: one FT8 CQ, sent twice at low power from the headless service, with the radio
+reporting that it was transmitting. Reception of it by another station was not checked.
+
 ### Built, but only tested with recordings, simulations or its own signals
 These are in the app, but don't rely on them until you have tried them.
 
@@ -28,6 +31,10 @@ These are in the app, but don't rely on them until you have tried them.
   RTS, DTR or VOX.
 - **Modes:** FT8/FT4 contacts with auto sequencing, the other WSJT-X modes, JS8, PSK, RTTY, CW receive, the
   fldigi modes, SSTV and weather fax, packet and APRS, ARDOP, FreeDV and M17.
+- **Operating aids:** a calling queue for FT8, FT4 and the other modes with a guided exchange, repeated CQ and
+  beacon sending, FT8 standard messages, editable macros, and country and distance on decodes.
+- **Radio meters and power (current Yaesu radios):** S meter, power out, ALC and SWR, shown unscaled, and a power
+  setting that can be remembered per mode.
 - **Logbook:** contest logging, confirmations, QSL cards, and uploads to online logs.
 - **Network:** DX cluster, reception reports and Winlink mail.
 - **Station:** maps, satellite passes, saved frequencies, SDR and IQ receive, antenna and amplifier control.
@@ -43,13 +50,20 @@ These are in the app, but don't rely on them until you have tried them.
 - OFDM-3500, SCAMP OOK, SCAMP FSK fast and FreeDV 2020.
 - Built-in TLS for remote access, and signed installers.
 - Offline maps with roads and regions, and propagation (MUF) estimates.
-- Starting an antenna tuner from the app, and vendor amplifier and switch protocols.
+- Starting an antenna tuning cycle from the app (the tuner can already be switched in or out), and vendor amplifier and switch protocols.
 - Elecraft repeater settings, and cross-band and HF split.
 - MIDI controllers in the Linux and Windows desktop apps.
 - A WebGL waterfall, plugin screens and per-plugin permissions.
+- FT8 and FT4 separate transmit and receive frequencies, a receive-frequency pane, and highlighting of new
+  countries and grids.
+- A JS8 list of stations heard, an APRS position-beacon builder and WSPR's random transmit percentage.
+- Meters and power control for other makes, Kenwood TS-480/590 split, and blocking transmit on high SWR.
+- Sending FSQ pictures and the other FSQ commands, DCS send-only on the IC-7100, battery status on Windows, and
+  protocol versioning.
 
-Still to be proven, rather than built: transmit on a real radio, the other digital modes off air, other radios,
-and the desktop app on real Windows and Linux machines.
+Still to be proven, rather than built: transmit on a real radio beyond that one test, the queue, repeat, meters
+and power control, the other digital modes off air, other radios, and the desktop app on real Windows and Linux
+machines.
 
 VARA, D-STAR, DMR, Fusion and PACTOR are not planned: they need proprietary software or hardware.
 
