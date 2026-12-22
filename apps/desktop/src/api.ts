@@ -16,7 +16,11 @@ export async function loadStation(): Promise<void> {
   if (desktop) station = await invoke<string | null>("remote_status");
 }
 
-/** Resolves with the address once the service answered and took the token. */
+/** Addresses of the stations connected to before. Their tokens stay in the desktop host. */
+export const savedStations = () => invoke<string[]>("saved_stations");
+export const forgetStation = (address: string) => invoke<void>("forget_station", { address });
+
+/** An empty token uses the one saved for that address. Resolves with the address once the service answered and took the token. */
 export async function connectStation(url: string, token: string): Promise<string> {
   station = await invoke<string>("remote_connect", { url, token });
   return station;

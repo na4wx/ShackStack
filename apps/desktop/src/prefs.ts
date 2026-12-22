@@ -1,3 +1,5 @@
+import { remoteStation } from "./api";
+
 /** Choices made once in Settings and used on the operating screen. */
 export const PREF = {
   input: "lastInput",
@@ -20,6 +22,11 @@ export const PREF = {
 
 export const pref = (key: string, fallback = "") => localStorage.getItem(key) ?? fallback;
 export const setPref = (key: string, value: string) => localStorage.setItem(key, value);
+/** The radio's sound card is on the station's computer, so another station has its own choice. */
+export const radioKey = (name: "radioOutput" | "radioLevel") => {
+  const station = remoteStation();
+  return station ? `${PREF[name]}@${station}` : PREF[name];
+};
 
 // Stars saved under the earlier spelling of the key.
 const earlier = localStorage.getItem("favouriteModes");

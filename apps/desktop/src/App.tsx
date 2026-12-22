@@ -21,7 +21,7 @@ import StationPanel, { useContacts } from "./StationPanel";
 import SavedFrequencies from "./SavedFrequencies";
 import Settings, { type SettingsTab } from "./Settings";
 import Spectrum from "./Spectrum";
-import { PREF, pref, setPref } from "./prefs";
+import { PREF, pref, setPref, radioKey } from "./prefs";
 import { stopTx, typing, useControl, useMidi } from "./controls";
 import TuneBar from "./TuneBar";
 import Transmit, { type TxSettings } from "./Transmit";
@@ -200,11 +200,16 @@ export default function App() {
     if (mode && known && mode !== snap.active_module) void run({ type: "select_module", id: mode });
     const last = localStorage.getItem(PREF.input);
     if (local() && last && !snap.source) void run({ type: "start_live", device_id: last });
-    const radio = pref(PREF.radioOutput);
-    if (local() && radio) void run({ type: "set_radio_output", output_id: radio, level: Number(pref(PREF.radioLevel, "10")) / 100 });
     const headset = pref(PREF.headset);
     if (local() && headset) void run({ type: "set_monitor", output_id: headset, volume: Number(pref(PREF.volume, "50")) / 100 });
   }, [snap, run]);
+  // Tell the station which sound card feeds its radio, as chosen before for that station. One that
+  // already has a choice keeps it; one that was restarted has none and is told again.
+  const radioUnset = !!snap?.radio_allowed && !snap.radio_output;
+  useEffect(() => {
+    const radio = pref(radioKey("radioOutput"));
+    if (radioUnset && radio) void run({ type: "set_radio_output", output_id: radio, level: Number(pref(radioKey("radioLevel"), "10")) / 100 });
+  }, [radioUnset, run]);
   // The player on this computer starts with this window, even if the station still remembers an earlier
   // listener. A station that was restarted forgets who was listening; then ask for the sound again.
   const hearing = snap?.monitor_id;

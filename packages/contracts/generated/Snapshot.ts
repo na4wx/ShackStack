@@ -6,6 +6,7 @@ import type { ModuleStatus } from "./ModuleStatus";
 import type { OperatingStatus } from "./OperatingStatus";
 import type { OutputEvent } from "./OutputEvent";
 import type { Profile } from "./Profile";
+import type { RadioOutput } from "./RadioOutput";
 import type { RecordingInfo } from "./RecordingInfo";
 import type { RepeaterSupport } from "./RepeaterSupport";
 import type { RigStatus } from "./RigStatus";
@@ -37,6 +38,14 @@ talking: boolean,
  * Pressing talk or send would transmit on the radio.
  */
 radio_ready: boolean, 
+/**
+ * This host may key the radio. A station service may only when started to.
+ */
+radio_allowed: boolean, 
+/**
+ * The station's sound output that feeds the radio, once one is chosen.
+ */
+radio_output: RadioOutput | null, 
 /**
  * Output playing the received audio.
  */

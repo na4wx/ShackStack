@@ -8,7 +8,7 @@ import type { AudioDevice } from "../../../packages/contracts/generated/AudioDev
 import { desktop, lease, local, message, send } from "./api";
 import { hereDevices, hereListen, type HereDevices } from "./here";
 import { StationLocation } from "./StationChooser";
-import { PREF, pref, setPref } from "./prefs";
+import { PREF, pref, setPref, radioKey } from "./prefs";
 import Icon, { type IconName } from "./icons";
 import { VoiceTextSettings } from "./VoiceText";
 import { FrequencySettings } from "./SavedFrequencies";
@@ -98,12 +98,12 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower,
   const [here, setHere] = useState<HereDevices>({ inputs: [], outputs: [] });
   const loadHere = () => void hereDevices().then(setHere).catch((e) => setStatus(message(e)));
   const [audio, setAudio] = useState(() => ({
-    input: pref(PREF.input), radioOutput: pref(PREF.radioOutput), radioLevel: pref(PREF.radioLevel, "10"),
+    input: pref(PREF.input), radioOutput: pref(radioKey("radioOutput")), radioLevel: pref(radioKey("radioLevel"), "10"),
     mic: pref(PREF.mic), headset: pref(PREF.headset), volume: pref(PREF.volume, "50"),
   }));
   const choose = (name: keyof typeof audio, value: string) => {
     setAudio((a) => ({ ...a, [name]: value }));
-    setPref(PREF[name], value);
+    setPref(name === "radioOutput" || name === "radioLevel" ? radioKey(name) : PREF[name], value);
   };
   const [ports, setPorts] = useState<string[]>([]);
   const [call, setCall] = useState("");
@@ -111,6 +111,8 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower,
     setRules(next);
     void run({ type: "set_alert_rules", rules: next });
   };
+  // The station's own choice, so that what another window set is what is shown.
+  const radioOutput = snap?.radio_output?.output_id ?? "";
   const current: Profile = form ?? (snap?.profile.name ? snap.profile : {
     name: "Home", callsign: "", grid: "", audio_device_id: "", rig_model: "", rig_address: "", rig_baud: 9600, ntp_server: DEFAULT_NTP,
     ptt_method: "cat", ptt_port: "", rts_high: false,
@@ -327,22 +329,26 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower,
                 choose("input", v);
                 void run(v ? { type: "start_live", device_id: v } : { type: "close_source" });
               })}
-              {local() && device("To the radio (transmit)", audio.radioOutput, outputs, "None", (v) => {
+              {snap?.radio_allowed && device("To the radio (transmit)", radioOutput, outputs.filter((d) => !d.id.startsWith("remote:")), "None", (v) => {
                 choose("radioOutput", v);
                 void run({ type: "set_radio_output", output_id: v || null, level: Number(audio.radioLevel) / 100 });
               })}
-              {local() && (
+              {snap?.radio_allowed && (
                 <label>
                   Transmit level %
                   <input type="number" min={1} max={100} value={audio.radioLevel} onChange={(e) => {
                     choose("radioLevel", e.target.value);
                     const level = Number(e.target.value) / 100;
-                    if (audio.radioOutput && level >= 0.01 && level <= 1) void run({ type: "set_radio_output", output_id: audio.radioOutput, level });
+                    if (radioOutput && level >= 0.01 && level <= 1) void run({ type: "set_radio_output", output_id: radioOutput, level });
                   }} />
                 </label>
               )}
             </div>
-            <p className="hint">With a radio connected and its audio chosen here, talk and send transmit on it. For a first test use a dummy load and low power.</p>
+            {snap?.radio_allowed === false && !local() ? (
+              <p className="hint warn">This station cannot transmit. Its service must be started with --allow-radio-transmit (see docs/remote.md).</p>
+            ) : (
+              <p className="hint">With a radio connected and its audio chosen here, talk and send transmit on it. For a first test use a dummy load and low power.</p>
+            )}
           </div>
           <div className="card">
             <h2><Icon name="headset" size={20} />Your audio</h2>

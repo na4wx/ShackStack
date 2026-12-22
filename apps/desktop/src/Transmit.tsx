@@ -49,7 +49,6 @@ export default function Transmit({ snap, settings, change, run, theirs, setTheir
   const [picture, setPicture] = useState<Awaited<ReturnType<typeof readPicture>> | null>(null);
   const [holding, setHolding] = useState(false);
   const mic = pref(PREF.mic);
-  const radioOutput = pref(PREF.radioOutput);
   const fail = (e: unknown) => setProblem(message(e));
 
   const talk = (on: boolean) => {
@@ -247,7 +246,8 @@ export default function Transmit({ snap, settings, change, run, theirs, setTheir
           <HandKey armed={ready} wpm={snap.settings.wpm ?? module?.settings.find((s) => s.key === "wpm")?.default ?? 20}
             toneHz={settings.audioHz} generation={generation} />
         )}
-        {!snap.radio_ready && local() && !radioOutput && (
+        {snap.radio_allowed === false && !local() && <span className="muted">This station is not set to transmit.</span>}
+        {!snap.radio_ready && snap.radio_allowed && !snap.radio_output && (
           <button type="button" onClick={setUpAudio}><Icon name="radio" />Set up radio audio…</button>
         )}
         {testing ? (

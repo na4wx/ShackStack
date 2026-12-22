@@ -876,6 +876,14 @@ pub struct RecordingInfo {
     pub label: String,
 }
 
+/// The sound output chosen to feed the radio, and its level from 0 to 1.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RadioOutput {
+    pub output_id: String,
+    pub level: f32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Snapshot {
@@ -910,6 +918,10 @@ pub struct Snapshot {
     pub talking: bool,
     /// Pressing talk or send would transmit on the radio.
     pub radio_ready: bool,
+    /// This host may key the radio. A station service may only when started to.
+    pub radio_allowed: bool,
+    /// The station's sound output that feeds the radio, once one is chosen.
+    pub radio_output: Option<RadioOutput>,
     /// Output playing the received audio.
     pub monitor_id: Option<String>,
     pub exchange: Option<ExchangeSummary>,

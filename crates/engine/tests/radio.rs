@@ -221,6 +221,7 @@ impl Bench {
 fn only_a_host_that_allows_it_can_key_the_radio() {
     let mut b = bench("host");
     assert_eq!(b.arm().unwrap_err().code, "tx_radio", "host has not allowed it");
+    assert!(!b.station.snapshot(0).radio_allowed, "a window can say why it cannot transmit");
 
     // The test-file path never touches the radio.
     b.station.handle(Command::ArmTestTransmit { dial_hz: 14_074_000, minutes: 5 }).unwrap();
@@ -237,6 +238,10 @@ fn sending_just_works_once_the_radio_is_chosen() {
     let choose = Command::SetRadioOutput { output_id: Some("card".into()), level: 0.1 };
     b.station.handle(choose).unwrap();
     assert!(b.station.snapshot(0).radio_ready);
+    // A window elsewhere is told what the station has chosen.
+    let snap = b.station.snapshot(0);
+    assert!(snap.radio_allowed);
+    assert_eq!(snap.radio_output.map(|o| o.output_id).as_deref(), Some("card"));
     assert!(b.commands().is_empty(), "choosing keys nothing");
 
     b.send("E");

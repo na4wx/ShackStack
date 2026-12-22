@@ -27,9 +27,12 @@ Built-in TLS is not implemented (docs/BLOCKERS.md).
 
 ## The desktop app as the screen
 The desktop app can run another computer's station instead of its own. In **Settings > Station > Station location**
-choose "Run another computer's station", give the address (`10.0.0.231:14747`) and an access token. The next start asks
-again, with the address filled in; choose "Use this computer" to go back. The token is asked for at every start and is
-never saved.
+choose "Run another computer's station", give the address (`10.0.0.231:14747`) and an access token. The app saves
+both, so from then on you pick the station from a list, or "Use this computer". "Forget" removes a saved station and
+its token. The next start after using another station shows the same choice.
+
+The saved tokens are in `stations.json` in the app's data folder, which only your user account can read. They are not
+encrypted. To cancel a token, remove it at the station.
 
 - The radio, the sound card, the decoders and the logbook stay on the station's computer. The window is its screen: the
   audio input, radio and frequency you pick are the station's.
@@ -55,7 +58,8 @@ With the station elsewhere, "Your audio" in Settings > Audio lists *this* comput
 ### Transmitting from another computer
 Off by default: the service cannot key the radio, and talking goes to a test file. The operator at the station
 turns it on by starting the service with `--allow-radio-transmit` (it refuses without access tokens). Then an
-administrator holding transmit control can arm the radio from a window, exactly as at the station. The radio's own
+administrator chooses the radio's sound card in the window (**Settings > Audio > To the radio**), connects the radio,
+and talks or sends as at the station. Each window remembers that choice per station. The radio's own
 audio is a device on the station; the virtual headset and microphone can never be chosen as the radio or as a
 receive input.
 

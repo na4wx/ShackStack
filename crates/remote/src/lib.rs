@@ -3,6 +3,9 @@
 //! and the same code runs on Windows, macOS and Linux. Nothing here can key a radio; the service
 //! refuses that to any network client.
 
+mod saved;
+pub use saved::Saved;
+
 use shackstack_domain::protocol::{Command, Reply, StationError};
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};

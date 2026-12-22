@@ -11,7 +11,7 @@ mod midi;
 use shackstack_domain::module::ModeProvider;
 use shackstack_domain::protocol::{Command, Reply, StationError};
 use shackstack_engine::{carry_over, Registry, Station, StopHandle};
-use shackstack_remote::Remote;
+use shackstack_remote::{Remote, Saved};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::{ipc::Response, path::BaseDirectory, Manager, State};
@@ -40,12 +40,43 @@ fn stop_now(app: State<'_, App>) {
     }
 }
 
-/// Runs another computer's station from this window. Reaches it and has the token accepted first.
+fn saved(app: &tauri::AppHandle) -> Result<Saved, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    Ok(Saved::new(dir.join("stations.json")))
+}
+
+/// Addresses of the stations connected to before, most recently used first.
 #[tauri::command(async)]
-fn remote_connect(app: State<'_, App>, url: String, token: String) -> Result<String, String> {
+fn saved_stations(handle: tauri::AppHandle) -> Result<Vec<String>, String> {
+    Ok(saved(&handle)?.addresses())
+}
+
+#[tauri::command(async)]
+fn forget_station(handle: tauri::AppHandle, address: String) -> Result<(), String> {
+    saved(&handle)?.forget(&address).map_err(|e| format!("Could not forget {address}: {e}"))
+}
+
+/// Runs another computer's station from this window. Reaches it and has the token accepted first,
+/// then remembers both. With no token given, the one saved for that address is used.
+#[tauri::command(async)]
+fn remote_connect(
+    handle: tauri::AppHandle,
+    app: State<'_, App>,
+    url: String,
+    token: String,
+) -> Result<String, String> {
+    let saved = saved(&handle)?;
+    let mut token = token.trim().to_string();
+    if token.is_empty() {
+        token = saved.token(Remote::new(&url, "")?.address()).unwrap_or_default();
+    }
     let remote = Remote::new(&url, &token)?;
     remote.verify()?;
     let address = remote.address().to_string();
+    // A list that cannot be written must not keep the operator from a station that answered.
+    if let Err(e) = saved.remember(&address, &token) {
+        eprintln!("station not saved: {e}");
+    }
     // Nothing this machine's own engine was doing carries over.
     let mut station = lock(&app.0);
     let _ = station.handle(Command::StopTx);
@@ -214,6 +245,8 @@ fn main() {
             spectrum,
             stop_now,
             midi_listen,
+            saved_stations,
+            forget_station,
             remote_connect,
             remote_disconnect,
             remote_status,

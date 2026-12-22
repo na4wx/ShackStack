@@ -853,6 +853,8 @@ impl Station {
             alerts: self.alerts.iter().cloned().collect(),
             talking: self.talk.is_some(),
             radio_ready: self.radio_ready(),
+            radio_allowed: self.radio_allowed,
+            radio_output: self.radio_audio.clone().map(|(output_id, level)| RadioOutput { output_id, level }),
             monitor_id: self.monitor.as_ref().map(|m| m.id.clone()),
             tnc: self.tnc.as_ref().map(|t| t.status()),
             recordings: self.recording_list(),
