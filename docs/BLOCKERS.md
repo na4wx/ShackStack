@@ -89,3 +89,12 @@ remaining work with nothing in the way but effort. Last updated 2026-12-17.
   xrun, so it can understate loss. The audio input list shows the radio's codec as six entries with one name, all
   flagged ambiguous, and the serial port list includes 32 empty `/dev/ttyS*` entries. The signal inspector builds a
   new FFT planner on every classification.
+
+## Mode features added 2026-12-21: not tried against a radio
+The calling queue, repeated sending for CQ and beacons, the macro editor, FT8-style standard messages, and country
+and distance on decodes. They pass the checks, and the queue and repeat have engine tests with a pretend radio.
+The queue's **Work** button and **Repeat** have not been used with a real radio or clicked through with one armed.
+
+Still missing against the standard programs: separate transmit and receive audio frequencies ("hold Tx freq") and a
+receive-frequency pane for FT8/FT4; Fox/Hound; highlighting new countries and grids; a JS8 heard-stations list with
+quick actions; an APRS position-beacon builder; WSPR's random transmit percentage.

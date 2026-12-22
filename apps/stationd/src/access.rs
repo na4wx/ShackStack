@@ -146,6 +146,11 @@ fn needs(command: &Command) -> Role {
         | RecordMemory { .. }
         | DeleteClip { .. }
         | StopExchange
+        | SetRepeat { .. }
+        | QueueCaller { .. }
+        | RemoveCaller { .. }
+        | WorkCaller { .. }
+        | SetQueueAuto { .. }
         | SetContest { .. }
         | LogContestContact { .. }
         | SetAssistant { .. }
@@ -169,6 +174,9 @@ fn transmits(command: &Command) -> bool {
             | TransmitMessage { .. }
             | TransmitPicture { .. }
             | StartExchange { .. }
+            | WorkCaller { .. }
+            | SetQueueAuto { on: true, .. }
+            | SetRepeat { repeat: Some(_), .. }
             | SetAssistant { .. }
             | AcknowledgeMessage { .. }
             | LinkStart { .. }

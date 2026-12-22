@@ -6,6 +6,7 @@ import { message, send } from "./api";
 import Icon from "./icons";
 import Pictures from "./Picture";
 import { CALL, GRID } from "./calls";
+import { useLookups } from "./lookups";
 import { LOG_CHANGED } from "./StationPanel";
 import TranscriptView from "./VoiceText";
 
@@ -59,11 +60,13 @@ export function useDraft(key: string): [string, (v: string) => void] {
 
 const SHOW = ["All", "CQ", "For me", "Not worked"] as const;
 
-function Decodes({ events, toneHz, onSelect, onAnswer, onPick, worked, myCall }: {
+function Decodes({ practice, events, toneHz, onSelect, onAnswer, onQueue, onPick, worked, myCall }: {
+  practice: boolean;
   events: OutputEvent[];
   toneHz: number;
   onSelect: (hz: number) => void;
-  onAnswer?: (call: string, utc: string | null) => void;
+  onAnswer?: (call: string) => void;
+  onQueue?: (call: string) => void;
   onPick: (call: string, grid: string) => void;
   /** Callsigns already in the log. */
   worked: Set<string>;
@@ -79,6 +82,7 @@ function Decodes({ events, toneHz, onSelect, onAnswer, onPick, worked, myCall }:
   useEffect(() => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [rows.length, show]);
+  const info = useLookups(all.flatMap((r) => sender(r) ?? []), practice);
   return (
     <>
       <div className="row filters" role="group" aria-label="Show decodes">
@@ -96,12 +100,15 @@ function Decodes({ events, toneHz, onSelect, onAnswer, onPick, worked, myCall }:
               <th>DT</th>
               <th>Hz</th>
               <th>Message</th>
+              <th>Country</th>
+              <th title="From your grid to the middle of the country">km</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => {
               const call = sender(r);
               const done = !!call && worked.has(call);
+              const where = call ? info(call) : null;
               return (
                 <tr key={r.seq} aria-selected={Math.abs(r.freq_hz - toneHz) < 1}
                   className={mine(r.message) ? "mine" : done ? "worked" : r.caller ? "cq" : ""}>
@@ -116,10 +123,16 @@ function Decodes({ events, toneHz, onSelect, onAnswer, onPick, worked, myCall }:
                         if (call) onPick(call, r.message.match(GRID)?.[1] ?? "");
                       }}>{r.message}</button>
                     {done && <span className="muted" title="Worked before">✓</span>}
-                    {onAnswer && r.caller && (
-                      <button className="answer" onClick={() => onAnswer(r.caller!, r.utc)}>Answer</button>
+                    {onAnswer && call && (r.caller || mine(r.message)) && (
+                      <button className="answer" onClick={() => onAnswer(call)}>Answer</button>
+                    )}
+                    {onQueue && call && (r.caller || mine(r.message)) && (
+                      <button className="answer" title={`Add ${call} to the queue`} aria-label={`Add ${call} to the queue`}
+                        onClick={() => onQueue(call)}>+</button>
                     )}
                   </td>
+                  <td className="place">{where?.entity ?? ""}</td>
+                  <td>{where?.distance_km == null ? "" : Math.round(where.distance_km)}</td>
                 </tr>
               );
             })}
@@ -131,11 +144,13 @@ function Decodes({ events, toneHz, onSelect, onAnswer, onPick, worked, myCall }:
   );
 }
 
-export function ModulePanel({ snap, events, onSelect, onAnswer, onCall, onPick, worked }: {
+export function ModulePanel({ practice, snap, events, onSelect, onAnswer, onQueue, onCall, onPick, worked }: {
+  practice: boolean;
   snap: Snapshot;
   events: OutputEvent[];
   onSelect: (hz: number) => void;
-  onAnswer?: (call: string, utc: string | null) => void;
+  onAnswer?: (call: string) => void;
+  onQueue?: (call: string) => void;
   /** A callsign in the received text was clicked. */
   onCall: (call: string) => void;
   onPick: (call: string, grid: string) => void;
@@ -153,8 +168,8 @@ export function ModulePanel({ snap, events, onSelect, onAnswer, onCall, onPick, 
   return (
     <section className="panel" aria-label={module.manifest.name}>
       {module.manifest.view === "decodes" ? (
-        <Decodes events={events} toneHz={snap.analysis_hz} onSelect={onSelect} onAnswer={onAnswer}
-          onPick={onPick} worked={worked} myCall={snap.profile.callsign} />
+        <Decodes practice={practice} events={events} toneHz={snap.analysis_hz} onSelect={onSelect} onAnswer={onAnswer}
+          onQueue={onQueue} onPick={onPick} worked={worked} myCall={snap.profile.callsign} />
       ) : module.manifest.view === "picture" ? (
         <Pictures events={events} session={snap.generation}
           empty={`${module.manifest.name}: no picture received yet. ${module.manifest.description}`} />

@@ -20,6 +20,8 @@ impl Station {
         }
         // What was authorised was the old frequency and mode.
         self.exchange = None;
+        self.callers = Default::default();
+        let _ = self.set_repeat(None);
         self.tx.disarm();
         Ok(())
     }

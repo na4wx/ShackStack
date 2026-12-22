@@ -45,7 +45,7 @@ export default function Logbook({ startPractice, notice }: { startPractice: bool
         Logbook {practice ? <span className="badge">PRACTICE</span> : <span className="live">LIVE LOG</span>}
       </h2>
       <p className="muted">Practice contacts are stored separately and never count towards the live log.</p>
-      <div className="row wrap">
+      <div className="row wrap toolbar">
         <label><input type="checkbox" checked={practice} onChange={(e) => {
           setPractice(e.target.checked);
           setAwards(null);
@@ -76,9 +76,6 @@ export default function Logbook({ startPractice, notice }: { startPractice: bool
         )}
       </div>
       <p role="status">{status}</p>
-      <LogTools practice={practice} notice={notice} />
-      <Confirmations practice={practice} applied={refresh} />
-      <QslCards key={String(practice)} practice={practice} ids={rows.map((r) => r.id)} />
       {incoming && (
         <div className="notice">
           <p>{incoming.report.new} new, {incoming.report.duplicates} duplicates, {incoming.report.errors.length} rejected.</p>
@@ -106,7 +103,7 @@ export default function Logbook({ startPractice, notice }: { startPractice: bool
           <button onClick={() => setAwards(null)}>Close</button>
         </div>
       )}
-      <div className="scroll">
+      <div className="card scroll">
         <table>
           <thead>
             <tr>{[...HEADINGS, ""].map((h) => <th key={h}>{h}</th>)}</tr>
@@ -146,7 +143,18 @@ export default function Logbook({ startPractice, notice }: { startPractice: bool
             ))}
           </tbody>
         </table>
-        {rows.length === 0 && <p className="muted">No contacts{query && " match"}.</p>}
+        {rows.length === 0 && (
+          <p className="empty-note">
+            {query ? "No contacts match." : "No contacts yet. Log one on the Operate screen, or import an ADIF file from another logger."}
+          </p>
+        )}
+      </div>
+      {/* Occasional jobs sit below the log itself. */}
+      <div className="card">
+        <h2>Activations, confirmations and QSL cards</h2>
+        <LogTools practice={practice} notice={notice} />
+        <Confirmations practice={practice} applied={refresh} />
+        <QslCards key={String(practice)} practice={practice} ids={rows.map((r) => r.id)} />
       </div>
       {adif && <pre className="adif" tabIndex={0}>{adif}</pre>}
     </section>

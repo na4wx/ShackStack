@@ -122,6 +122,7 @@ pub struct Station {
     pub(crate) confirmations: crate::confirmations::Pending,
     pub(crate) band: crate::bandmon::Book,
     pub(crate) operating: crate::operating::State,
+    pub(crate) callers: crate::callers::Callers,
     pub(crate) accessories: crate::accessories::Accessories,
     pub(crate) local_ai: crate::assist::LocalAi,
 }
@@ -189,6 +190,7 @@ impl Station {
             confirmations: Default::default(),
             band: Default::default(),
             operating: Default::default(),
+            callers: Default::default(),
             accessories: Default::default(),
             local_ai: Default::default(),
         };
@@ -409,9 +411,29 @@ impl Station {
                 self.fresh(generation)?;
                 self.ready_radio()?;
                 self.notice = None;
+                let worked = partner.clone();
                 self.start_exchange(partner, audio_hz, parity)?;
+                if let Some(call) = worked {
+                    self.remove_caller(Some(&call));
+                }
+            }
+            Command::QueueCaller { call } => self.queue_caller(&call)?,
+            Command::RemoveCaller { call } => self.remove_caller(call.as_deref()),
+            Command::WorkCaller { call, audio_hz, generation } => {
+                self.fresh(generation)?;
+                self.work_caller(&call, audio_hz)?;
+            }
+            Command::SetQueueAuto { on, audio_hz } => self.callers.auto = on.then_some(audio_hz),
+            Command::SetRepeat { repeat, generation } => {
+                if repeat.is_some() {
+                    self.fresh(generation)?;
+                    self.exchange = None;
+                    self.callers.auto = None;
+                }
+                self.set_repeat(repeat)?;
             }
             Command::StopExchange => {
+                self.callers.auto = None;
                 self.exchange = None;
                 self.tx.unschedule();
             }
@@ -854,6 +876,9 @@ impl Station {
             talking: self.talk.is_some(),
             radio_ready: self.radio_ready(),
             radio_allowed: self.radio_allowed,
+            callers: self.callers.list.clone(),
+            queue_auto: self.callers.auto.is_some(),
+            repeat: self.repeat_status(),
             radio_output: self.radio_audio.clone().map(|(output_id, level)| RadioOutput { output_id, level }),
             monitor_id: self.monitor.as_ref().map(|m| m.id.clone()),
             tnc: self.tnc.as_ref().map(|t| t.status()),
@@ -1137,6 +1162,8 @@ impl Station {
         self.retire();
         self.tx.disarm();
         self.exchange = None;
+        self.callers = Default::default();
+        let _ = self.set_repeat(None);
         self.generation = generation;
         self.active = Some(Active { id: id.into(), session: Worker::new(session, sample_rate) });
         Ok(())
@@ -1292,6 +1319,7 @@ impl Station {
                 output @ (Output::Text { .. } | Output::Decode { .. } | Output::ImageRow { .. }) => {
                     if let Output::Decode { message, snr_db, .. } = &output {
                         self.exchange_heard(message, *snr_db);
+                        self.note_caller(&output);
                     }
                     self.note_decode(&output);
                     self.event(t.at_s, output);

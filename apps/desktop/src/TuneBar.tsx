@@ -76,6 +76,10 @@ export default function TuneBar({ snap, manualHz, setManualHz, chooseMode, conne
 
   return (
     <div className="tuning">
+      <div className="field">
+        <span className="label">Operating mode</span>
+        <ModePicker modules={snap?.modules ?? []} active={snap?.active_module ?? null} disabled={busy} onChoose={chooseMode} />
+      </div>
       <div className="frequency">
         <span className="label">{recorded ? "Recorded dial" : rig ? "Radio frequency" : "Frequency (no radio)"}</span>
         <span className="row">
@@ -130,6 +134,7 @@ export default function TuneBar({ snap, manualHz, setManualHz, chooseMode, conne
           </select>
         </label>
       )}
+      {(rig || recorded?.radio_mode) && (
       <label>
         <span className="label">Radio mode</span>
         {rig ? (
@@ -139,18 +144,15 @@ export default function TuneBar({ snap, manualHz, setManualHz, chooseMode, conne
             {RADIO_MODES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
         ) : (
-          <span>{recorded?.radio_mode ?? "—"}</span>
+          <span>{recorded?.radio_mode}</span>
         )}
       </label>
-      <div className="field">
-        <span className="label">Operating mode</span>
-        <ModePicker modules={snap?.modules ?? []} active={snap?.active_module ?? null} disabled={busy} onChoose={chooseMode} />
-      </div>
+      )}
       {fm && rig && !can && <span className="muted">Set repeater shift and tone on the radio.</span>}
       {fm && can && (
         <button aria-expanded={fmOpen} onClick={() => setFmOpen(!fmOpen)}><Icon name="antenna" />Repeater…</button>
       )}
-      {!snap?.rig && !recorded && <button onClick={connectRadio}><Icon name="radio" />Connect radio…</button>}
+      {!snap?.rig && !recorded && <button className="connect" onClick={connectRadio}><Icon name="radio" />Connect radio…</button>}
       {snap?.rig && !rig && <span className="warn">Radio: {snap.rig.error}</span>}
       {problem && <span className="warn" role="status" title={problem}>{problem}</span>}
       {fm && fmOpen && can && (

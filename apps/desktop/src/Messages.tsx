@@ -75,6 +75,7 @@ export default function Messages({ snap }: { snap: Snapshot | null }) {
       <h2>Messages</h2>
       <p className="muted">Messages addressed to your callsign. Drafts stay here until you send them yourself from the Operate screen.</p>
       <p role="status" className="warn">{status}</p>
+      <div className="card">
       <div className="scroll">
         <table>
           <thead><tr><th>UTC</th><th>Via</th><th>From</th><th>To</th><th>Message</th><th>State</th><th></th></tr></thead>
@@ -94,7 +95,7 @@ export default function Messages({ snap }: { snap: Snapshot | null }) {
             ))}
           </tbody>
         </table>
-        {list.length === 0 && <p className="muted">No messages.</p>}
+        {list.length === 0 && <p className="empty-note">No messages yet. Write one below; it stays a draft until you send it.</p>}
       </div>
       <form className="row wrap" onSubmit={(e) => {
         e.preventDefault();
@@ -108,6 +109,8 @@ export default function Messages({ snap }: { snap: Snapshot | null }) {
         <input aria-label="Message" placeholder={`Message (${via})`} size={40} value={body} onChange={(e) => setBody(e.target.value)} />
         <button type="submit" disabled={!to.trim() || !body.trim()}><Icon name="save" />Save draft</button>
       </form>
+      </div>
+      <div className="card">
       <h2>Winlink mail (over the internet)</h2>
       <p className="muted">Sends your Winlink drafts and fetches mail when you press Connect. Passwords are not saved. Received files are saved to a folder and never opened by this app; open them only if you trust the sender.</p>
       <div className="row wrap">
@@ -122,12 +125,15 @@ export default function Messages({ snap }: { snap: Snapshot | null }) {
         </button>
       </div>
       <p role="status">{notice?.startsWith("Winlink") ? notice : ""}</p>
+      </div>
+      <div className="card">
       <h2>Packet TNC (KISS over TCP, receive only)</h2>
       <div className="row wrap">
         <input aria-label="TNC address" value={address} onChange={(e) => setAddress(e.target.value)} />
         <button onClick={() => void run({ type: "connect_tnc", address })}><Icon name="link" />Connect</button>
         <button disabled={!tnc} onClick={() => void run({ type: "disconnect_tnc" })}><Icon name="unlink" />Disconnect</button>
         <span className="muted">{tnc ?? "not connected"}</span>
+      </div>
       </div>
     </section>
   );

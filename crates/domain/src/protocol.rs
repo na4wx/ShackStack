@@ -324,6 +324,32 @@ pub enum Command {
         #[ts(type = "number")]
         generation: u64,
     },
+    /// Puts a station that has been heard into the queue of those to work.
+    QueueCaller {
+        call: String,
+    },
+    /// Takes one station out of the queue, or all of them.
+    RemoveCaller {
+        call: Option<String>,
+    },
+    /// Starts the exchange with a station now, at the step its last message asks for.
+    WorkCaller {
+        call: String,
+        audio_hz: f64,
+        #[ts(type = "number")]
+        generation: u64,
+    },
+    /// Whether the next station in the queue is called when an exchange ends.
+    SetQueueAuto {
+        on: bool,
+        audio_hz: f64,
+    },
+    /// Sends a message again and again with a pause between (CQ calls, beacons); `None` stops.
+    SetRepeat {
+        repeat: Option<Repeat>,
+        #[ts(type = "number")]
+        generation: u64,
+    },
     StopExchange,
     RequestTransmit {
         #[ts(type = "number")]
@@ -876,6 +902,32 @@ pub struct RecordingInfo {
     pub label: String,
 }
 
+/// A station waiting to be worked.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Caller {
+    pub call: String,
+    pub grid: Option<String>,
+    pub snr_db: Option<f32>,
+    /// The last thing heard from it.
+    pub message: String,
+    /// The slot to answer in: 0 even, 1 odd.
+    pub parity: u8,
+    /// Station time, seconds since 1970.
+    pub heard_at: f64,
+}
+
+/// A message being repeated.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Repeat {
+    /// Text, or in voice modes the name of a voice memory.
+    pub message: String,
+    pub audio_hz: f64,
+    /// Seconds of listening between the end of one and the next.
+    pub pause_s: u32,
+}
+
 /// The sound output chosen to feed the radio, and its level from 0 to 1.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -918,6 +970,10 @@ pub struct Snapshot {
     pub talking: bool,
     /// Pressing talk or send would transmit on the radio.
     pub radio_ready: bool,
+    /// Stations waiting to be worked, in order.
+    pub callers: Vec<Caller>,
+    pub queue_auto: bool,
+    pub repeat: Option<Repeat>,
     /// This host may key the radio. A station service may only when started to.
     pub radio_allowed: bool,
     /// The station's sound output that feeds the radio, once one is chosen.

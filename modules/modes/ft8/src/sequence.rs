@@ -166,8 +166,10 @@ impl Exchange for Sequence {
                 self.sent_report = Some(snr);
                 self.advance(Step::Report);
             }
-            (Step::Grid, w) if !w.starts_with('R') && parse_report(w).is_some() => {
+            // A caller may skip the grid and open with a report.
+            (Step::Cq | Step::Grid, w) if !w.starts_with('R') && parse_report(w).is_some() => {
                 let Some(snr) = measured else { return false };
+                self.partner.get_or_insert_with(|| from.into());
                 self.received_report = parse_report(w);
                 self.sent_report = Some(snr);
                 self.advance(Step::RogerReport);

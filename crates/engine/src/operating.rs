@@ -11,7 +11,7 @@ use shackstack_domain::module::Output;
 use shackstack_domain::operating::{
     Action, Assistant, AssistantSettings, ContestSetting, Held, Incoming, OperatingStatus, StationFacts,
 };
-use shackstack_domain::protocol::{Contact, MessageState, NewContact, StationError, TxState};
+use shackstack_domain::protocol::{Contact, MessageState, NewContact, Repeat, StationError, TxState};
 use shackstack_mode_packet::{acknowledgement, ax25};
 use std::collections::VecDeque;
 
@@ -42,8 +42,16 @@ pub(crate) struct State {
     /// The automatic message given to the coordinator, and what it delivers.
     in_flight: Option<(String, Option<u64>)>,
     heartbeat_at: f64,
+    /// A message sent again and again while the operator leaves it on (CQ, beacon).
+    repeat: Option<Repeat>,
+    /// When it next goes out; unset while one is waiting to be sent or being sent.
+    repeat_at: Option<f64>,
     pub link: Option<crate::link::Session>,
 }
+
+/// Time to listen between repeats.
+const MIN_REPEAT_S: u32 = 5;
+const MAX_REPEAT_S: u32 = 14_400;
 
 fn fail(message: impl Into<String>) -> StationError {
     StationError::new("operating", message)
@@ -171,10 +179,40 @@ impl Station {
     /// STOP TX: nothing automatic survives it.
     /// Whether the station is set to transmit by itself.
     pub(crate) fn automation_on(&self) -> bool {
-        self.operating.settings.automatic()
+        self.operating.settings.automatic() || self.operating.repeat.is_some()
+    }
+
+    pub(crate) fn repeat_status(&self) -> Option<Repeat> {
+        self.operating.repeat.clone()
+    }
+
+    /// Switches repeating on, or off with `None`. The first one goes out at once.
+    pub(crate) fn set_repeat(&mut self, repeat: Option<Repeat>) -> Result<(), StationError> {
+        let Some(repeat) = repeat else {
+            // What is queued is dropped; what is on the air finishes.
+            if self.operating.repeat.take().is_some() {
+                self.tx.unschedule();
+            }
+            return Ok(());
+        };
+        if !(MIN_REPEAT_S..=MAX_REPEAT_S).contains(&repeat.pause_s) {
+            return Err(fail("Pause 5 seconds to 4 hours between sends."));
+        }
+        if repeat.message.trim().is_empty() {
+            return Err(fail("There is nothing to repeat."));
+        }
+        self.ready_radio()?;
+        // A message that cannot be sent is refused now rather than later.
+        self.transmit_soonest(&repeat.message, repeat.audio_hz)?;
+        self.operating.repeat = Some(repeat);
+        self.operating.repeat_at = None;
+        Ok(())
     }
 
     pub(crate) fn halt_operating(&mut self) {
+        self.operating.repeat = None;
+        // The queue is kept; working through it by itself is not.
+        self.callers.auto = None;
         self.operating.queue.clear();
         self.operating.in_flight = None;
         self.operating.settings.auto_reply = false;
@@ -263,7 +301,10 @@ impl Station {
         // Automatic sending that is switched on keeps the radio ready, on the
         // frequency it is now on. STOP switches it off.
         let settings = &self.operating.settings;
-        if settings.automatic() && self.exchange.is_none() && self.talk.is_none() {
+        if (settings.automatic() || self.operating.repeat.is_some())
+            && self.exchange.is_none()
+            && self.talk.is_none()
+        {
             let dial = self.rig.as_ref().and_then(|r| r.status.dial_hz);
             let lapsing = self.tx.authorised_until().is_none_or(|until| until - self.utc() < 60.0);
             let moved = self.tx.authorised_dial() != dial;
@@ -286,6 +327,24 @@ impl Station {
         }
         // Anything still in flight here was replaced or dropped, not sent.
         self.operating.in_flight = None;
+        if self.operating.link.is_none() {
+            if let Some(repeat) = self.operating.repeat.clone() {
+                let now = self.utc();
+                match self.operating.repeat_at {
+                    // The pause is counted from the end of the last one.
+                    None => self.operating.repeat_at = Some(now + f64::from(repeat.pause_s)),
+                    Some(at) if now >= at => {
+                        self.operating.repeat_at = None;
+                        if let Err(e) = self.transmit_soonest(&repeat.message, repeat.audio_hz) {
+                            self.operating.repeat = None;
+                            self.notice = Some(format!("Repeating stopped: {e}"));
+                        }
+                    }
+                    Some(_) => {}
+                }
+                return;
+            }
+        }
         if self.operating.link.is_some() || !self.on_the_air() {
             return;
         }

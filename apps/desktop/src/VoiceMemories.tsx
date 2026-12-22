@@ -15,6 +15,8 @@ export default function VoiceMemories({ ready, mic, generation }: Props) {
   const [clips, setClips] = useState<string[]>([]);
   const [recording, setRecording] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [repeating, setRepeating] = useState(false);
+  const [pause, setPause] = useState(5);
   const [path, setPath] = useState("");
   const [problem, setProblem] = useState("");
   const recordingRef = useRef(false);
@@ -40,7 +42,9 @@ export default function VoiceMemories({ ready, mic, generation }: Props) {
   }, []);
 
   const play = (name: string) =>
-    void run({ type: "transmit_message", text: name, audio_hz: 1500, parity: 0, generation });
+    void run(repeating
+      ? { type: "set_repeat", repeat: { message: name, audio_hz: 1500, pause_s: pause }, generation }
+      : { type: "transmit_message", text: name, audio_hz: 1500, parity: 0, generation });
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
       const n = /^F([1-9])$/.exec(e.key);
@@ -79,6 +83,11 @@ export default function VoiceMemories({ ready, mic, generation }: Props) {
             <Icon name={recording ? "stop" : "mic"} />{recording ? "Stop and keep" : "Record a memory"}
           </button>
         )}
+        <label className="check" title="The next memory you play is sent again and again until you stop it">
+          <input type="checkbox" checked={repeating} onChange={(e) => setRepeating(e.target.checked)} /> Repeat every
+        </label>
+        <input type="number" aria-label="Seconds between repeats" min={5} max={14400} value={pause} onChange={(e) => setPause(+e.target.value)} />
+        <span className="muted">s</span>
         {recording && <span className="warn" role="status">Recording, up to 60 seconds. Nothing is transmitted.</span>}
         <input aria-label="Voice message WAV path" placeholder="or path to a WAV file" value={path} onChange={(e) => setPath(e.target.value)} />
         <button type="button" disabled={!path.trim()} onClick={() => void run({ type: "import_clip", path }).then((ok) => ok && setPath(""))}>

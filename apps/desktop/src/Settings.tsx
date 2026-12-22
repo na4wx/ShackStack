@@ -10,6 +10,7 @@ import { hereDevices, hereListen, type HereDevices } from "./here";
 import { StationLocation } from "./StationChooser";
 import { PREF, pref, setPref, radioKey, useVolume } from "./prefs";
 import Volume from "./Volume";
+import { connectRadio, disconnectRadio } from "./radio";
 import { REMOTE_HEADSET } from "./here";
 import Icon, { type IconName } from "./icons";
 import { VoiceTextSettings } from "./VoiceText";
@@ -25,12 +26,19 @@ const NTP_SERVERS = [DEFAULT_NTP, "time.nist.gov", "time.cloudflare.com", "time.
 const CALLSIGN = /^[A-Z0-9/]{3,12}$/;
 
 export type SettingsTab = "station" | "radio" | "frequencies" | "audio" | "modes" | "clock" | "alerts" | "appearance" | "remote" | "controls" | "accessories" | "assistant";
-// In the order a new station is set up.
-const TABS: [SettingsTab, string, IconName][] = [
-  ["station", "Station", "user"], ["radio", "Radio Settings", "radio"], ["frequencies", "Frequencies", "antenna"], ["audio", "Audio", "headset"],
-  ["clock", "Clock", "clock"], ["accessories", "Accessories", "antenna"], ["assistant", "Assistant", "messages"], ["modes", "Modes", "modes"], ["alerts", "Alerts", "bell"],
-  ["appearance", "Appearance", "palette"], ["controls", "Controls", "link"],
-  ...(desktop ? [] : [["remote", "Remote control", "link"] as [SettingsTab, string, IconName]]),
+// In groups, each in the order a new station is set up.
+const GROUPS: [string, [SettingsTab, string, IconName][]][] = [
+  ["Set up", [
+    ["station", "Station", "user"], ["radio", "Radio", "radio"], ["audio", "Audio", "headset"], ["clock", "Clock", "clock"],
+  ]],
+  ["Operating", [
+    ["frequencies", "Frequencies", "antenna"], ["modes", "Modes", "modes"], ["alerts", "Alerts", "bell"],
+    ["accessories", "Accessories", "antenna"], ["assistant", "Assistant", "messages"],
+  ]],
+  ["App", [
+    ["appearance", "Appearance", "palette"], ["controls", "Controls", "link"],
+    ...(desktop ? [] : [["remote", "Remote control", "link"] as [SettingsTab, string, IconName]]),
+  ]],
 ];
 /** Background, panel and accent of each theme, for its preview. */
 const SWATCH: Record<string, [string, string, string]> = {
@@ -211,8 +219,13 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower,
   return (
     <section className="panel page settings">
       <div className="settings-tabs" role="tablist" aria-label="Settings">
-        {TABS.map(([id, name, icon]) => (
-          <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}><Icon name={icon} />{name}</button>
+        {GROUPS.map(([group, tabs]) => (
+          <div key={group} className="settings-group" role="presentation">
+            <span className="label">{group}</span>
+            {tabs.map(([id, name, icon]) => (
+              <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}><Icon name={icon} />{name}</button>
+            ))}
+          </div>
         ))}
       </div>
       <div className="settings-body">
@@ -249,7 +262,7 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower,
 
         {tab === "radio" && (
           <div className="card">
-            <h2><Icon name="radio" size={20} />Radio Settings</h2>
+            <h2><Icon name="radio" size={20} />Radio</h2>
             <p className="hint">The serial or USB connection that reads and tunes the radio.</p>
             {profileForm(<>
               <label>
@@ -308,10 +321,17 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower,
               </p>
             )}
             <div className="actions">
-              <button disabled={!current.rig_address || !current.rig_model} onClick={() => void run({ type: "connect_rig", model: current.rig_model, address: current.rig_address, baud: current.rig_baud || 9600, ptt_method: current.ptt_method || "cat", ptt_port: current.ptt_port, rts_high: current.rts_high && current.ptt_method !== "rts" && !current.rig_address.startsWith("tcp://") })}>
-                <Icon name="link" />Connect
+              <button className="primary" disabled={!current.rig_address || !current.rig_model} onClick={() => {
+                // Saved as well, so the next start can connect without asking again.
+                void run({ type: "save_profile", profile: { ...current, ntp_server: current.ntp_server || DEFAULT_NTP } }).then((ok) => {
+                  if (!ok) return;
+                  setForm(null);
+                  void connectRadio(current).then(() => setStatus("")).catch((e) => setStatus(message(e)));
+                });
+              }}>
+                <Icon name="link" />Save and connect
               </button>
-              <button disabled={!snap?.rig} onClick={() => void run({ type: "disconnect_rig" })}><Icon name="unlink" />Disconnect</button>
+              <button disabled={!snap?.rig} onClick={() => void disconnectRadio().catch((e) => setStatus(message(e)))}><Icon name="unlink" />Disconnect</button>
               <span className={`pill ${connected ? "good" : ""}`}>
                 {!snap?.rig ? `Not connected${ports.length ? "" : "; no serial ports found"}` :
                   connected ? `${((snap.rig.dial_hz ?? 0) / 1e6).toFixed(6)} MHz ${snap.rig.mode ?? ""}; PTT ${snap.rig.ptt === null ? "not reported" : snap.rig.ptt ? "ON" : "off"}` :

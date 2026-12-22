@@ -41,7 +41,9 @@ const pickMode = async (name) => {
 };
 /** A source is open when its Close button is showing. */
 const OPEN = `[...document.querySelectorAll(".transport button")].some((b) => b.textContent === "Close")`;
-const PICKER = `!!document.querySelector('select[aria-label="Recording"] option:nth-child(2)')`;
+const PICKER = `!!document.querySelector('.practice button')`;
+/** Starts one of the practice recordings offered on the start screen. */
+const practice = (name) => js(`[...document.querySelectorAll(".practice button")].find((b) => b.textContent.trim() === ${JSON.stringify(name)}).click()`);
 const size = (width, height) => cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
 const shot = async (name) => {
   await sleep(500);
@@ -77,16 +79,15 @@ try {
   await cdp("Runtime.enable");
   await size(1440, 900);
   await cdp("Page.navigate", { url: URL_ });
-  await until(`!!document.querySelector(".transport")`, "app");
+  await until(`!!document.querySelector(".welcome, .transport")`, "app");
   // A running service may still have the recording from an earlier run.
   if (await js(OPEN)) await click("Close");
   await until(PICKER, "start screen");
   await shot("01-start");
 
-  await pick("Recording", "Explore a recording");
+  await practice("Morse (CW)");
   await until(OPEN, "recording");
   await pickMode("CW");
-  await click("Play");
   await until(`document.querySelector(".transcript")?.textContent.includes("N0CALL N0CALL K")`, "CW decode");
   // What is received sits above what is typed.
   await until(`document.querySelector(".transcript").getBoundingClientRect().bottom <= document.querySelector(".compose").getBoundingClientRect().top`, "receive above send");
@@ -120,10 +121,9 @@ try {
   await click("Operate");
   await click("Close");
   await until(PICKER, "source picker");
-  await pick("Recording", "Explore an FT8 recording");
+  await practice("FT8");
   await until(OPEN, "FT8 recording");
   await pickMode("FT8");
-  await click("Play");
   await until(`document.querySelectorAll(".decodes tbody td button").length >= 25`, "two FT8 slots");
   await js(`document.querySelector(".decodes tbody td button").click()`);
   await layoutOk("FT8 1440x900");
@@ -139,7 +139,7 @@ try {
   await click("Operate");
   await click("Close");
   await until(PICKER, "start screen again");
-  await pick("Recording", "Explore a recording");
+  await practice("Morse (CW)");
   await until(`!!document.querySelector(".transmit")`, "transmit panel");
   await until(`[...document.querySelectorAll(".transmit button")].find((b) => b.textContent.startsWith("Test to file")).disabled`, "replay blocks the test file");
   await shot("09-transmit-replay");
@@ -184,7 +184,7 @@ try {
   await until(`document.querySelector(".identity").textContent === "N0XYZ"`, "profile saved");
   await layoutOk("settings");
   await shot("11-settings");
-  await click("Radio Settings");
+  await js(`[...document.querySelectorAll(".settings-tabs button")].find((b) => b.textContent === "Radio").click()`);
   await shot("11-settings-radio");
   await click("Clock");
   await until(`document.querySelector(".settings .fields select").value === "pool.ntp.org"`, "default time server");

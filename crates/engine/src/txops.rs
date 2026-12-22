@@ -206,22 +206,34 @@ impl Station {
                 "Connect the radio and choose its audio in Settings.",
             ));
         }
+        let exchange = self.new_exchange(partner.as_deref())?;
+        self.begin_exchange(exchange, audio_hz, parity)
+    }
+
+    /// The active mode's exchange, in the contest form when a contest is set.
+    pub(crate) fn new_exchange(&mut self, partner: Option<&str>) -> Result<Box<dyn Exchange>, StationError> {
         let id = self.active.as_ref().map(|a| a.id.clone()).unwrap_or_default();
         let (call, grid) = (self.profile.callsign.clone(), self.profile.grid.clone());
         let contest = self.operating.contest.contest.clone();
         let none = || StationError::new("tx_mode", "This mode has no guided exchange.");
-        let exchange = if contest.is_empty() {
-            self.registry
-                .get_mut(&id)
-                .and_then(|e| e.provider.exchange(&call, &grid, partner.as_deref()))
-                .ok_or_else(none)?
-        } else {
-            let entry = self.registry.get_mut(&id).ok_or_else(none)?;
-            entry
-                .provider
-                .contest_exchange(&contest, &call, &grid, partner.as_deref())
-                .map_err(|e| StationError::new("tx_mode", e.to_string()))?
-        };
+        let entry = self.registry.get_mut(&id).ok_or_else(none)?;
+        if contest.is_empty() {
+            return entry.provider.exchange(&call, &grid, partner).ok_or_else(none);
+        }
+        entry
+            .provider
+            .contest_exchange(&contest, &call, &grid, partner)
+            .map_err(|e| StationError::new("tx_mode", e.to_string()))
+    }
+
+    /// Queues the first message of `exchange` and lets it run.
+    pub(crate) fn begin_exchange(
+        &mut self,
+        exchange: Box<dyn Exchange>,
+        audio_hz: f64,
+        parity: u8,
+    ) -> Result<(), StationError> {
+        let _ = self.set_repeat(None);
         let message = exchange.next_message().unwrap_or_default();
         self.transmit_message(&message, audio_hz, parity)?;
         self.exchange = Some(Running { exchange, audio_hz, parity, started_at: self.utc(), logged: false });
@@ -258,6 +270,7 @@ impl Station {
         }
         self.tx.tick(&c);
         if self.tx.take_tripped() {
+            self.callers.auto = None;
             let automatic = self.automation_on();
             self.halt_operating();
             if automatic {
@@ -284,6 +297,7 @@ impl Station {
             }
         }
         self.log_completed();
+        self.work_next();
         let next = self
             .exchange
             .as_ref()

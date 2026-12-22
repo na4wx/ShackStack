@@ -302,7 +302,7 @@ td button { min-height: 28px; margin-right: 4px; }
 .tuning .field { display: flex; flex-direction: column; gap: 2px; }
 .modepicker { position: relative; }
 .modepicker > .mode { min-width: 150px; text-align: left; font-weight: 650; }
-.modelist { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; width: 340px; max-height: min(70vh, 560px); display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--raised); border: 1px solid var(--edge); border-radius: var(--radius); box-shadow: 0 12px 32px rgb(0 0 0 / 0.45); }
+.modelist { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; width: 340px; max-height: min(70vh, 560px); display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--raised); border: 1px solid var(--edge); border-radius: var(--radius); box-shadow: 0 12px 32px rgb(0 0 0 / 0.45); }
 .modelist .groups { overflow: auto; }
 .modelist h3 { margin: 8px 0 4px; font-size: 12px; text-transform: uppercase; color: var(--muted); }
 .modelist .row { flex-wrap: nowrap; gap: 4px; margin: 0 0 2px; }
@@ -402,3 +402,93 @@ td .body { white-space: pre-wrap; max-height: 8em; overflow: auto; }
 .stations .station { flex: 1; justify-content: flex-start; }
 .station-choice form.fields { display: grid; gap: 10px; }
 .station-choice { display: grid; gap: 16px; max-width: 560px; margin: 8vh auto; align-content: start; }
+
+/* Header chips: what is connected, one click from changing it. */
+.chip { min-height: 28px; padding: 2px 12px; border-radius: 999px; font-size: 12px; background: none; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; }
+.chip .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
+.chip.good .dot { background: #3ecf8e; }
+.chip.bad .dot { background: var(--danger); }
+.chip.identity { font-size: 14px; font-weight: 700; }
+
+/* Start screen */
+.welcome { flex: 1; min-height: 0; overflow: auto; padding: 20px clamp(12px, 4vw, 40px) 28px; }
+.welcome > * { max-width: 680px; margin-left: auto; margin-right: auto; }
+.welcome h1 { margin: 0 0 4px; font-size: 24px; letter-spacing: -.01em; }
+.steps { list-style: none; margin: 14px auto; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.step { display: flex; gap: 14px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; }
+.step h3 { margin: 0; font-size: 15px; }
+.step p { margin: 1px 0 7px; color: var(--muted); font-size: 13px; }
+.step-body { flex: 1; min-width: 0; }
+.step-body select { min-width: 240px; max-width: 100%; }
+.step-mark { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--edge); color: var(--accent); }
+.step.done .step-mark { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.quiet { background: none; color: var(--muted); }
+.practice h2 { margin: 0 0 2px; }
+.other-sources { margin-top: 18px; }
+.other-sources form { margin: 10px 0; }
+.clockline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
+.clockline button { min-height: 26px; padding: 0 10px; }
+
+.settings-group { display: flex; flex-direction: column; gap: 2px; }
+.settings-group + .settings-group { margin-top: 12px; }
+.settings-group .label { padding: 0 12px; }
+@media (max-width: 900px), (max-height: 540px) {
+  .settings-group { flex-direction: row; }
+  .settings-group + .settings-group { margin-top: 0; }
+  .settings-group .label { display: none; }
+  .chip { font-size: 11px; padding: 0 8px; max-width: 14ch; }
+  .welcome { padding: 8px; }
+  .welcome h1 { font-size: 18px; }
+  .step { padding: 8px 10px; }
+}
+
+/* The operating screen keeps its controls slim so that what is received gets the room. */
+.source-name { min-width: 0; }
+.source > strong { flex: none; }
+.tuning { padding-top: 6px; padding-bottom: 7px; }
+.tuning .connect { margin-left: auto; }
+.transport { padding-top: 4px; padding-bottom: 4px; }
+.transport button { min-height: 28px; padding-top: 2px; padding-bottom: 2px; }
+.transmit .armline { row-gap: 4px; }
+.transmit .armline button, .transmit .armline select, .transmit .armline input { min-height: 28px; padding-top: 2px; padding-bottom: 2px; }
+.operating details > summary, .notes > summary { font-size: 12px; }
+
+/* Whole pages read as a centred column of cards. */
+.panel.page:not(.settings):not(.station-choice):not(.map) > * { max-width: 1100px; margin-left: auto; margin-right: auto; width: 100%; }
+.panel.page > h2:first-child { font-size: 22px; }
+.toolbar { margin: 10px auto; }
+.card.scroll table { margin-bottom: 0; }
+.empty-note { color: var(--muted); text-align: center; padding: 26px 12px; margin: 0; white-space: normal; }
+/* On the smallest screens the status bar already says live or replay. */
+@media (max-width: 900px) { .source > * { display: none; } }
+@media (max-height: 540px) {
+  .operating, .welcome header p { display: none; }
+  .clockline { margin: 1px 0; font-size: 12px; }
+}
+
+/* The calling queue: one line when empty, a short scrolling list otherwise. */
+.queue { flex: none; background: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); padding: 4px 10px; font-size: 13px; }
+.queue .row { margin: 0; gap: 10px; }
+.queue .row .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue ol { list-style: none; margin: 4px 0 0; padding: 0; max-height: 96px; overflow: auto; }
+.queue li { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--edge); padding: 2px 0; }
+.queue li .said { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue li button { min-height: 24px; padding: 0 8px; }
+.queue li button.answer { border-color: var(--accent); color: var(--accent); }
+
+.decodes td:last-child { width: auto; white-space: nowrap; }
+.decodes td:nth-child(5) { width: 100%; }
+.decodes td.place { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 900px) { .decodes th:nth-child(n + 6), .decodes td:nth-child(n + 6) { display: none; } }
+.macro-editor { border: 1px solid var(--edge); border-radius: var(--radius); padding: 8px 10px; max-height: 240px; overflow: auto; }
+.macro-editor .grow { flex: 1; min-width: 0; }
+button.quiet { border-style: dashed; color: var(--muted); }
+.repeating { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 0; }
+
+/* The live or replay badge is never cut off. */
+@media (min-width: 901px) { .source:has(> strong) { min-width: 72px; } }
+/* Short screens: keep decodes readable; an empty queue and the by-hand messages give way. */
+@media (max-height: 540px) {
+  .queue.empty, [aria-label="Standard messages"] { display: none; }
+  .activity > .panel { min-height: 120px; }
+}
