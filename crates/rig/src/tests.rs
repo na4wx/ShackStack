@@ -492,3 +492,22 @@ fn tuning_to_a_new_mode_and_frequency_ends_on_the_frequency_asked_for() {
         assert_eq!((now.dial_hz, now.mode.as_str()), (14_285_000, name));
     }
 }
+
+#[test]
+fn yaesu_meters_and_power_use_the_manual_formats() {
+    use crate::meters::{read_meter, read_power, set_power, Meter};
+    let mut radio = Fake::new(&[
+        (b"SM0;", b"SM0123;"),
+        (b"RM4;", b"RM4045;"),
+        (b"RM5;", b"RM5200;"),
+        (b"RM6;", b"RM6010000;"),
+        (b"PC;", b"PC050;"),
+    ]);
+    assert_eq!(read_meter(&mut radio, Protocol::Yaesu, Meter::Signal), Ok(123));
+    assert_eq!(read_meter(&mut radio, Protocol::Yaesu, Meter::Alc), Ok(45));
+    assert_eq!(read_meter(&mut radio, Protocol::Yaesu, Meter::Power), Ok(200));
+    assert_eq!(read_meter(&mut radio, Protocol::Yaesu, Meter::Swr), Ok(10));
+    assert_eq!(read_power(&mut radio, Protocol::Yaesu), Ok(50));
+    assert!(read_meter(&mut radio, Protocol::Kenwood, Meter::Signal).is_err());
+    assert!(set_power(&mut radio, Protocol::Yaesu, 101).is_err());
+}

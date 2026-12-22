@@ -276,6 +276,7 @@ impl Station {
             Command::TalkHold => self.hold_talk(),
             Command::TalkStop => self.stop_talk(),
             Command::SetMonitor { output_id, volume } => self.set_monitor(output_id, volume)?,
+            Command::SetPower { watts } => self.set_power(watts)?,
             Command::TuneRadio { dial_hz, mode } => self.tune(dial_hz, mode.as_deref())?,
             Command::SetRepeater { shift, offset_hz, tone, tone_dhz, dcs_code } => {
                 self.set_repeater(&shift, offset_hz, &tone, tone_dhz, dcs_code)?

@@ -2,8 +2,9 @@
 //! request. The thread releases the radio by itself if the engine goes away,
 //! the link fails or a transmission overruns.
 
-use shackstack_domain::protocol::RigStatus;
+use shackstack_domain::protocol::{Meters, RigStatus};
 use shackstack_rig::control::{set_repeater, tune, Mode, Repeater};
+use shackstack_rig::meters::{self, Meter};
 use shackstack_rig::{Connection, ControlLine, Line, Port, Protocol};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -88,6 +89,7 @@ enum Op {
     Repeater(Repeater),
     Antenna(u8),
     Tuner(bool),
+    Power(u16),
 }
 
 /// The radio's antenna and tuner, shared with the radio thread.
@@ -229,6 +231,8 @@ fn serve(
                     mode: Some(reading.mode),
                     ptt: reading.ptt,
                     error: None,
+                    meters: None,
+                    power_w: None,
                 }
             }
             // One missed poll is not a lost radio. Only a radio that has answered, that is not (and was
@@ -244,6 +248,11 @@ fn serve(
                 _ => break Err(e),
             },
         };
+        let mut status = status;
+        // Not after a missed poll: a quiet radio is not asked for more.
+        if missed == 0 && meters::supported(protocol) {
+            (status.meters, status.power_w) = read_meters(port.as_mut(), protocol, keyed.is_some());
+        }
         previous = Some(status.clone());
         if lock(fitted).watch {
             use shackstack_rig::accessory as acc;
@@ -302,12 +311,15 @@ fn serve(
                             lock(fitted).tuner = done.is_ok().then_some(on);
                             done.map(|()| None)
                         }
+                        Op::Power(watts) => meters::set_power(port, protocol, watts).map(|()| None),
                         Op::Ptt(_) | Op::Release => Ok(None),
                     }
                 };
                 // Report where the radio is now before anyone acts on the answer.
                 if let Ok(now) = shackstack_rig::read(port, protocol) {
+                    let power_w = meters::read_power(port, protocol).ok().or(status.power_w);
                     let _ = updates.send(RigStatus {
+                        power_w,
                         dial_hz: Some(now.dial_hz),
                         mode: Some(now.mode),
                         ptt: now.ptt,
@@ -329,6 +341,26 @@ fn serve(
         let _ = switch(port.as_mut(), protocol, &mut keying, false);
     }
     outcome
+}
+
+/// The meters that mean something now, and the power setting. A radio that does not answer one
+/// question is not asked the rest this time, so that STOP never waits behind a row of time-outs.
+fn read_meters(port: &mut dyn Port, protocol: Protocol, keyed: bool) -> (Option<Meters>, Option<u16>) {
+    // Also transmitting when keyed at the radio, by its microphone or MOX.
+    let Ok(on_air) = shackstack_rig::read_ptt(port, protocol) else { return (None, None) };
+    let mut found = Meters { transmitting: keyed || on_air, ..Meters::default() };
+    let wanted: &[Meter] =
+        if found.transmitting { &[Meter::Power, Meter::Alc, Meter::Swr] } else { &[Meter::Signal] };
+    for &meter in wanted {
+        let Ok(value) = meters::read_meter(port, protocol, meter) else { return (Some(found), None) };
+        match meter {
+            Meter::Signal => found.signal = Some(value),
+            Meter::Alc => found.alc = Some(value),
+            Meter::Power => found.power = Some(value),
+            Meter::Swr => found.swr = Some(value),
+        }
+    }
+    (Some(found), meters::read_power(port, protocol).ok())
 }
 
 /// A read that failed for want of an answer, which may come on the next poll.
@@ -396,6 +428,10 @@ impl RigLink {
         self.ask(Op::Repeater(settings))
     }
 
+    pub fn set_power(&mut self, watts: u16) -> Result<(), String> {
+        self.ask(Op::Power(watts)).map(drop)
+    }
+
     pub fn set_antenna(&mut self, number: u8) -> Result<(), String> {
         self.ask(Op::Antenna(number)).map(drop)
     }
@@ -435,6 +471,7 @@ mod tests {
         closes_at: usize,
         queued: VecDeque<u8>,
         mute: bool,
+        watts: u16,
     }
 
     impl Read for Radio {
@@ -463,6 +500,13 @@ mod tests {
                     }
                 }
                 b"MD0;" if !self.mute => self.queued.extend(b"MD0C;"),
+                b"TX;" if !self.mute => self.queued.extend(b"TX0;"),
+                b"SM0;" if !self.mute => self.queued.extend(b"SM0100;"),
+                b"PC;" if !self.mute => self.queued.extend(format!("PC{:03};", self.watts).into_bytes()),
+                // Sets the power, as the manual's `PCnnn;` does.
+                set if set.starts_with(b"PC") && set.len() == 6 => {
+                    self.watts = std::str::from_utf8(&set[2..5]).unwrap().parse().unwrap();
+                }
                 _ => {}
             }
             Ok(data.len())
@@ -484,6 +528,7 @@ mod tests {
                 closes_at,
                 queued: VecDeque::new(),
                 mute: false,
+                watts: 50,
             };
             Ok((Box::new(radio) as Box<dyn shackstack_rig::Port>, None))
         });
@@ -526,6 +571,41 @@ mod tests {
             2 + MAX_MISSED as usize + 1,
             "two answered, then three tolerated, then the fourth ends it"
         );
+    }
+
+    #[test]
+    fn meters_are_read_and_the_power_is_set() {
+        let opener: RigOpener = Arc::new(|_, _, _, _| {
+            let radio = Radio {
+                polls: Arc::default(),
+                silent: 0..0,
+                closes_at: usize::MAX,
+                queued: VecDeque::new(),
+                mute: false,
+                watts: 50,
+            };
+            Ok((Box::new(radio) as Box<dyn shackstack_rig::Port>, None))
+        });
+        let setup = Setup {
+            address: "simulated".into(),
+            baud: 9600,
+            ptt: PttMethod::Cat,
+            ptt_port: String::new(),
+            rts_high: true,
+            open_line: false,
+        };
+        let mut link = RigLink::start("yaesu", setup, opener, Arc::new(AtomicBool::new(false))).unwrap();
+        let end = Instant::now() + Duration::from_secs(3);
+        while !link.status.connected && Instant::now() < end {
+            link.poll();
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let meters = link.status.meters.clone().expect("meters");
+        assert_eq!((meters.transmitting, meters.signal, meters.swr), (false, Some(100), None));
+        assert_eq!(link.status.power_w, Some(50));
+        link.set_power(35).unwrap();
+        assert_eq!(link.status.power_w, Some(35));
+        assert!(link.set_power(200).is_err());
     }
 
     #[test]

@@ -41,7 +41,7 @@ rts_high: boolean, } | { "type": "disconnect_rig" } | { "type": "list_radios" } 
 /**
  * 0.01 to 1.0 of full scale.
  */
-level: number, minutes: number, } | { "type": "list_clips" } | { "type": "list_frequencies" } | { "type": "save_frequency", entry: SavedFrequency, } | { "type": "delete_frequency", id: number, } | { "type": "recall_frequency", id: number, } | { "type": "transcription" } | { "type": "set_transcription", enabled: boolean, model: string, } | { "type": "download_speech_model", id: string, } | { "type": "cancel_speech_download" } | { "type": "delete_speech_model", id: string, } | { "type": "record_memory", mic_id: string | null, } | { "type": "delete_clip", name: string, } | { "type": "tune_radio", dial_hz: number | null, mode: string | null, } | { "type": "set_repeater", shift: string, offset_hz: number, tone: string, tone_dhz: number, 
+level: number, minutes: number, } | { "type": "list_clips" } | { "type": "list_frequencies" } | { "type": "save_frequency", entry: SavedFrequency, } | { "type": "delete_frequency", id: number, } | { "type": "recall_frequency", id: number, } | { "type": "transcription" } | { "type": "set_transcription", enabled: boolean, model: string, } | { "type": "download_speech_model", id: string, } | { "type": "cancel_speech_download" } | { "type": "delete_speech_model", id: string, } | { "type": "record_memory", mic_id: string | null, } | { "type": "delete_clip", name: string, } | { "type": "set_power", watts: number, } | { "type": "tune_radio", dial_hz: number | null, mode: string | null, } | { "type": "set_repeater", shift: string, offset_hz: number, tone: string, tone_dhz: number, 
 /**
  * DCS code as printed (023 is 23), for `dcs-encode` and `dcs-squelch`.
  */

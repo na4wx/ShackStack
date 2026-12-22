@@ -8,6 +8,7 @@
 
 pub mod accessory;
 pub mod control;
+pub mod meters;
 mod repeater;
 
 use std::io::{Read, Write};

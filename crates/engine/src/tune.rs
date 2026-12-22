@@ -36,6 +36,15 @@ impl Station {
         rig.tune(dial_hz, mode).map_err(fail)
     }
 
+    /// Power is not part of what was authorised, so transmit stays ready.
+    pub(crate) fn set_power(&mut self, watts: u16) -> Result<(), StationError> {
+        if matches!(self.tx.state(), TxState::Scheduled | TxState::Transmitting) {
+            return Err(fail("Stop the transmission before changing the power."));
+        }
+        let rig = self.rig.as_mut().filter(|r| r.status.connected);
+        rig.ok_or_else(|| fail("Connect the radio first."))?.set_power(watts).map_err(fail)
+    }
+
     /// Moves the dial so that what is now heard at `hz` in the audio is heard at
     /// the decoder's tone.
     pub(crate) fn tune_audio(&mut self, hz: f64, generation: u64) -> Result<(), StationError> {

@@ -98,3 +98,9 @@ The queue's **Work** button and **Repeat** have not been used with a real radio 
 Still missing against the standard programs: separate transmit and receive audio frequencies ("hold Tx freq") and a
 receive-frequency pane for FT8/FT4; Fox/Hound; highlighting new countries and grids; a JS8 heard-stations list with
 quick actions; an APRS position-beacon builder; WSPR's random transmit percentage.
+
+## Radio meters and power (2026-12-21): simulated radio only
+S meter, power out, ALC, SWR and the power setting for current Yaesu radios, from the FT-991A CAT manual (a copy at
+rigpix.com). Tested with simulated radios only. To check on the FT-991A: that the meters move, that the transmit
+meters appear while keyed (dummy load, low power), and that the power slider changes the radio. Meters are shown
+unscaled because the manual gives no conversion, so there is no high-SWR warning. Other makes are not read.

@@ -177,6 +177,10 @@ pub enum Command {
         name: String,
     },
     /// Changes the radio's frequency, mode or both, and disarms transmit.
+    /// Sets the radio's transmit power. Nothing is keyed.
+    SetPower {
+        watts: u16,
+    },
     TuneRadio {
         #[ts(type = "number | null")]
         dial_hz: Option<u64>,
@@ -700,11 +704,35 @@ pub struct RigStatus {
     /// `None` when the rig does not report it.
     pub ptt: Option<bool>,
     pub error: Option<String>,
+    /// `None` for radios whose meters are not read.
+    pub meters: Option<Meters>,
+    /// The radio's power setting in watts; `None` when it is not read.
+    pub power_w: Option<u16>,
+}
+
+/// The radio's own meter readings, 0-255. `None` when it did not say.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Meters {
+    /// Whether the radio said it was transmitting, which decides which meters are read.
+    pub transmitting: bool,
+    pub signal: Option<u8>,
+    pub alc: Option<u8>,
+    pub power: Option<u8>,
+    pub swr: Option<u8>,
 }
 
 impl RigStatus {
     pub fn lost(error: String) -> Self {
-        Self { connected: false, dial_hz: None, mode: None, ptt: None, error: Some(error) }
+        Self {
+            connected: false,
+            dial_hz: None,
+            mode: None,
+            ptt: None,
+            error: Some(error),
+            meters: None,
+            power_w: None,
+        }
     }
 }
 

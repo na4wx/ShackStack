@@ -492,3 +492,10 @@ button.quiet { border-style: dashed; color: var(--muted); }
   .queue.empty, [aria-label="Standard messages"] { display: none; }
   .activity > .panel { min-height: 120px; }
 }
+
+/* The radio's meters and power, in one slim line under the frequency. */
+.meters { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 3px 12px; background: var(--panel); border-bottom: 1px solid var(--edge); font-size: 12px; }
+.meter, .meters label { display: inline-flex; align-items: center; gap: 6px; }
+.meter meter { width: 120px; height: 12px; }
+.meters .power { margin-left: auto; }
+.meters input[type="range"] { width: 140px; }

@@ -7,6 +7,7 @@ import { desktop, local, message, remoteStation, send } from "./api";
 import { connectRadio, reconnects } from "./radio";
 import Welcome from "./Welcome";
 import Queue from "./Queue";
+import Meters from "./Meters";
 import { hereListen, REMOTE_HEADSET } from "./here";
 import { BRAND } from "./brand";
 import Icon from "./icons";
@@ -327,6 +328,7 @@ export default function App() {
           setManualHz={(hz) => setTxSettings((t) => ({ ...t, dialMhz: (hz / 1e6).toFixed(6) }))}
           connectRadio={() => openSettings("radio")} />
       )}
+      {view === "operate" && snap && <Meters snap={snap} run={run} />}
 
       <main>
         {view === "map" && <MapView startPractice={!source || !source.live} theme={theme} />}
