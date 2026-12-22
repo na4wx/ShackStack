@@ -889,6 +889,21 @@ fn received_audio_waits_for_the_connecting_computer_and_stops_when_it_stops_list
     }
     assert!(heard > 0, "nothing reached the connecting computer");
     assert!(remote.heard(next).2.is_empty(), "the same audio is not sent twice");
+    // Amplified past full scale it is held there, and the headset is not reopened.
+    let louder = Command::SetMonitor { output_id: Some(REMOTE_HEADSET.into()), volume: 4.0 };
+    b.station.handle(louder).unwrap();
+    assert_eq!(remote.heard(next).1, next, "reopening would have skipped ahead");
+    let end = Instant::now() + Duration::from_secs(5);
+    let samples = loop {
+        b.station.tick(0.0);
+        let samples = remote.heard(next).2;
+        if !samples.is_empty() {
+            break samples;
+        }
+        assert!(Instant::now() < end, "nothing more was heard");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(samples.iter().all(|v| v.abs() <= 1.0));
     b.station.handle(Command::SetMonitor { output_id: None, volume: 0.0 }).unwrap();
     assert!(!remote.listening());
 }

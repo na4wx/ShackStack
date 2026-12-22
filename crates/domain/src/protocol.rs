@@ -236,7 +236,7 @@ pub enum Command {
     /// Plays received audio to a headset; `None` stops it.
     SetMonitor {
         output_id: Option<String>,
-        /// 0 to 1.
+        /// 1 is as received; up to 4 amplifies it.
         volume: f32,
     },
     ImportClip {

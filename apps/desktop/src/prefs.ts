@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { remoteStation } from "./api";
 
 /** Choices made once in Settings and used on the operating screen. */
@@ -27,6 +28,22 @@ export const radioKey = (name: "radioOutput" | "radioLevel") => {
   const station = remoteStation();
   return station ? `${PREF[name]}@${station}` : PREF[name];
 };
+
+/** Listening volume in percent. Above 100 amplifies what the station receives. */
+export const MAX_VOLUME = 400;
+const volumeListeners = new Set<() => void>();
+export const setVolume = (percent: number) => {
+  setPref(PREF.volume, String(percent));
+  volumeListeners.forEach((changed) => changed());
+};
+export const useVolume = () =>
+  useSyncExternalStore(
+    (changed) => {
+      volumeListeners.add(changed);
+      return () => volumeListeners.delete(changed);
+    },
+    () => Number(pref(PREF.volume, "50")),
+  );
 
 // Stars saved under the earlier spelling of the key.
 const earlier = localStorage.getItem("favouriteModes");

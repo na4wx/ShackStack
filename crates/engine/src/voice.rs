@@ -31,6 +31,9 @@ pub(crate) struct Talk {
     modulator: Option<Box<dyn VoiceModulator>>,
 }
 
+/// The most the received audio is amplified on its way to the headset.
+const MAX_VOLUME: f32 = 4.0;
+
 pub(crate) struct Monitor {
     pub id: String,
     audio: Box<dyn Playback>,
@@ -145,8 +148,14 @@ impl Station {
         if self.tx.status().radiates && self.radio_output.as_deref() == Some(id.as_str()) {
             return Err(fail("That device feeds the radio; choose your headset."));
         }
+        let volume = volume.clamp(0.0, MAX_VOLUME);
+        // Changing only the volume must not reopen the device: that drops audio.
+        if let Some(monitor) = self.monitor.as_mut().filter(|m| m.id == id && m.audio.failure().is_none()) {
+            monitor.volume = volume;
+            return Ok(());
+        }
         let audio = self.backend()?.open_output(&id).map_err(fail)?;
-        self.monitor = Some(Monitor { id, audio, volume: volume.clamp(0.0, 1.0) });
+        self.monitor = Some(Monitor { id, audio, volume });
         Ok(())
     }
 
@@ -194,7 +203,8 @@ impl Station {
             return;
         }
         let Some(monitor) = self.monitor.as_mut() else { return };
-        heard.iter_mut().for_each(|v| *v *= monitor.volume);
+        // Above 1 the peaks flatten at full scale.
+        heard.iter_mut().for_each(|v| *v = (*v * monitor.volume).clamp(-1.0, 1.0));
         if let Err(e) = monitor.audio.feed(&heard, rate) {
             self.notice = Some(format!("Headset stopped: {e}."));
             self.monitor = None;

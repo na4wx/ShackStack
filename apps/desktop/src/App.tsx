@@ -21,7 +21,8 @@ import StationPanel, { useContacts } from "./StationPanel";
 import SavedFrequencies from "./SavedFrequencies";
 import Settings, { type SettingsTab } from "./Settings";
 import Spectrum from "./Spectrum";
-import { PREF, pref, setPref, radioKey } from "./prefs";
+import { PREF, pref, setPref, radioKey, setVolume } from "./prefs";
+import Volume from "./Volume";
 import { stopTx, typing, useControl, useMidi } from "./controls";
 import TuneBar from "./TuneBar";
 import Transmit, { type TxSettings } from "./Transmit";
@@ -279,7 +280,7 @@ export default function App() {
     if (action === "previous_mode") stepMode(-1);
     if (action === "volume") {
       muted.current = false;
-      setPref(PREF.volume, String(amount));
+      setVolume(amount);
       listen(amount);
     }
     if (action === "mute") {
@@ -449,6 +450,12 @@ export default function App() {
         <strong>
           {!source ? "IDLE" : source.live ? (source.fault ? "✖ INPUT LOST" : "● RX live") : snap?.playing ? "⟲ REPLAY · playing" : "⟲ REPLAY · paused"}
         </strong>
+        {pref(PREF.headset) && (
+          <Volume onChange={(percent) => {
+            muted.current = false;
+            listen(percent);
+          }} />
+        )}
         {source?.fault && <span className="warn">⚠ {source.fault}</span>}
         {!!source?.dropped_samples && <span className="warn">{source.dropped_samples} samples lost</span>}
         <span>TX {!snap ? "unknown" : snap.tx.state === "scheduled" || snap.tx.state === "transmitting" || snap.tx.state === "fault"

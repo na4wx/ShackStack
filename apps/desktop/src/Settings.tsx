@@ -8,7 +8,9 @@ import type { AudioDevice } from "../../../packages/contracts/generated/AudioDev
 import { desktop, lease, local, message, send } from "./api";
 import { hereDevices, hereListen, type HereDevices } from "./here";
 import { StationLocation } from "./StationChooser";
-import { PREF, pref, setPref, radioKey } from "./prefs";
+import { PREF, pref, setPref, radioKey, useVolume } from "./prefs";
+import Volume from "./Volume";
+import { REMOTE_HEADSET } from "./here";
 import Icon, { type IconName } from "./icons";
 import { VoiceTextSettings } from "./VoiceText";
 import { FrequencySettings } from "./SavedFrequencies";
@@ -99,8 +101,9 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower,
   const loadHere = () => void hereDevices().then(setHere).catch((e) => setStatus(message(e)));
   const [audio, setAudio] = useState(() => ({
     input: pref(PREF.input), radioOutput: pref(radioKey("radioOutput")), radioLevel: pref(radioKey("radioLevel"), "10"),
-    mic: pref(PREF.mic), headset: pref(PREF.headset), volume: pref(PREF.volume, "50"),
+    mic: pref(PREF.mic), headset: pref(PREF.headset),
   }));
+  const volume = String(useVolume());
   const choose = (name: keyof typeof audio, value: string) => {
     setAudio((a) => ({ ...a, [name]: value }));
     setPref(name === "radioOutput" || name === "radioLevel" ? radioKey(name) : PREF[name], value);
@@ -368,15 +371,12 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower,
               {device("Your microphone", audio.mic, local() ? inputs : here.inputs, "None", (v) => choose("mic", v))}
               {device("Your headset (listen)", audio.headset, local() ? outputs : here.outputs, "Off", (v) => {
                 choose("headset", v);
-                listen(v, audio.volume);
+                listen(v, volume);
               })}
-              <label>
-                Headset volume %
-                <input type="number" min={0} max={100} value={audio.volume} onChange={(e) => {
-                  choose("volume", e.target.value);
-                  if (audio.headset) listen(audio.headset, e.target.value);
-                }} />
-              </label>
+              {/* Only the level changes here, so the player on this computer is left running. */}
+              <Volume onChange={(percent) => {
+                if (audio.headset) void run({ type: "set_monitor", output_id: local() ? audio.headset : REMOTE_HEADSET, volume: percent / 100 });
+              }} />
             </div>
             <div className="actions">
               <button onClick={() => {
