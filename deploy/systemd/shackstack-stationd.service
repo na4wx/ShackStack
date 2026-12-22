@@ -1,0 +1,17 @@
+[Unit]
+Description=ShackStack station service (web interface, can transmit)
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+User=YOUR_USER
+Group=YOUR_USER
+SupplementaryGroups=audio dialout
+# Remove this line to make the service receive-only. See docs/remote.md.
+Environment=SHACKSTACK_STATIOND_ARGS=--allow-radio-transmit
+ExecStart=/usr/local/bin/shackstack-stationd-run
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
