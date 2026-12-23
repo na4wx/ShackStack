@@ -5,10 +5,13 @@
 //! computer's own sound devices, over the same connection as the commands.
 
 use shackstack_audio::CpalBackend;
-use shackstack_engine::live::AudioBackend;
+use shackstack_domain::protocol::{Command, Snapshot, TxState};
+use shackstack_engine::live::{AudioBackend, Playback};
+use shackstack_engine::remote_audio::REMOTE_HEADSET;
+use shackstack_engine::Station;
 use shackstack_remote::Remote;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 const POLL: Duration = Duration::from_millis(100);
@@ -85,7 +88,8 @@ fn note(meter: &Meter, change: impl FnOnce(&mut MicMeter)) {
 /// The audio workers in use: at most one of each.
 #[derive(Default)]
 pub struct Here {
-    pub listening: Option<Worker>,
+    pub receiving: Option<Worker>,
+    pub shared: Arc<Receiving>,
     pub talking: Option<Worker>,
     /// Kept after the talk ends, so the last reading can still be seen.
     pub meter: Meter,
@@ -102,32 +106,109 @@ pub fn devices() -> Result<Devices, String> {
     Ok(Devices { inputs: backend.inputs()?, outputs: backend.outputs()? })
 }
 
-/// Opens `device` now, so a wrong choice is reported to the person who made it, then plays the
-/// station's received audio on it until the worker is dropped.
-pub fn listen(remote: Remote, device: &str) -> Result<Worker, String> {
-    let mut speaker = CpalBackend.open_output(device)?;
+/// What the station was last seen doing, taken from the snapshots the window already asks for.
+#[derive(Default, Clone, PartialEq, Debug)]
+pub struct Seen {
+    /// Receiving a voice mode, and not transmitting.
+    pub speech: bool,
+    /// The device the station is playing to.
+    pub monitor: Option<String>,
+}
+
+impl Seen {
+    pub fn of(snap: &Snapshot) -> Self {
+        let voice = snap.modules.iter().any(|m| {
+            Some(&m.manifest.id) == snap.active_module.as_ref()
+                && m.manifest.capabilities.iter().any(|c| c == "voice_clips")
+        });
+        Self { speech: voice && snap.tx.state != TxState::Transmitting, monitor: snap.monitor_id.clone() }
+    }
+}
+
+/// What the receiving loop shares with the window's commands.
+#[derive(Default)]
+pub struct Receiving {
+    speaker: Mutex<Option<Box<dyn Playback>>>,
+    /// Applied here, so that the audio recognised does not depend on how loud it is played.
+    volume: Mutex<f32>,
+    seen: Mutex<Seen>,
+}
+
+fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Receiving {
+    /// Opens `device` now, so a wrong choice is reported to the person who made it, then plays the
+    /// station's received audio on it. `None` stops.
+    pub fn play_on(&self, device: Option<&str>) -> Result<(), String> {
+        let mut speaker = held(&self.speaker);
+        *speaker = None;
+        if let Some(device) = device {
+            *speaker = Some(CpalBackend.open_output(device)?);
+        }
+        Ok(())
+    }
+
+    pub fn set_volume(&self, volume: f32) {
+        *held(&self.volume) = volume;
+    }
+
+    pub fn saw(&self, seen: Seen) {
+        *held(&self.seen) = seen;
+    }
+}
+
+/// Fetches the station's received audio for as long as the worker lives, to play it here and to
+/// recognise the speech in it here. The station is left to do neither.
+pub fn receive(remote: Remote, station: Arc<Mutex<Station>>, shared: Arc<Receiving>) -> Worker {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     std::thread::spawn(move || {
+        // This computer does the recognising, so the station's own is turned off.
+        let off = Command::SetTranscription { enabled: false, model: String::new() };
+        if let Err(e) = remote.command(&off) {
+            eprintln!("the station's voice to text was left as it was: {e:?}");
+        }
         let mut next = 0;
         while !flag.load(Ordering::Relaxed) {
-            match remote.audio(next) {
-                Ok((rate, first, samples)) => {
-                    next = first + samples.len() as u64;
-                    if !samples.is_empty() && rate > 0 && speaker.feed(&samples, rate).is_err() {
-                        break;
-                    }
-                    std::thread::sleep(POLL);
-                }
-                Err(_) => std::thread::sleep(RETRY),
+            std::thread::sleep(POLL);
+            let transcribing = lock_station(&station).transcribing();
+            let seen = held(&shared.seen).clone();
+            let wanted = transcribing && seen.speech;
+            // The station offers the audio only while something is listening to it.
+            if wanted && seen.monitor.is_none() {
+                let _ = remote
+                    .command(&Command::SetMonitor { output_id: Some(REMOTE_HEADSET.into()), volume: 1.0 });
             }
-            if speaker.failure().is_some() {
-                break;
+            if !wanted && held(&shared.speaker).is_none() {
+                continue;
+            }
+            let Ok((rate, first, mut samples)) = remote.audio(next) else {
+                std::thread::sleep(RETRY);
+                continue;
+            };
+            next = first + samples.len() as u64;
+            if samples.is_empty() || rate == 0 || flag.load(Ordering::Relaxed) {
+                continue;
+            }
+            lock_station(&station).hear_elsewhere(&samples, rate, seen.speech);
+            let volume = *held(&shared.volume);
+            let mut speaker = held(&shared.speaker);
+            if let Some(out) = speaker.as_mut() {
+                samples.iter_mut().for_each(|v| *v = (*v * volume).clamp(-1.0, 1.0));
+                if out.feed(&samples, rate).is_err() || out.failure().is_some() {
+                    out.stop();
+                    *speaker = None;
+                }
             }
         }
-        speaker.stop();
     });
-    Ok(Worker(stop))
+    Worker(stop)
+}
+
+fn lock_station(s: &Mutex<Station>) -> MutexGuard<'_, Station> {
+    s.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Sends the microphone `device` to the station until the worker is dropped.
@@ -160,6 +241,27 @@ pub fn talk(remote: Remote, device: &str, meter: Meter) -> Result<Worker, String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shackstack_engine::Registry;
+
+    #[test]
+    fn speech_is_looked_for_only_while_the_station_receives_a_voice_mode() {
+        let dir = std::env::temp_dir().join(format!("shackstack-seen-{}", std::process::id()));
+        let registry = Registry::with_extras(shackstack_builtins::providers, Vec::new()).unwrap().0;
+        let mut station = Station::new(registry, dir.clone(), dir.clone()).unwrap();
+        let mut seen = |mode: &str| {
+            let id = format!("shackstack.mode.{mode}");
+            station.handle(Command::SelectModule { id }).unwrap();
+            let Ok(shackstack_domain::protocol::Reply::Snapshot(snap)) =
+                station.handle(Command::Snapshot { after: 0, modules_rev: 0 })
+            else {
+                panic!("no snapshot");
+            };
+            Seen::of(&snap)
+        };
+        assert!(seen("usb").speech);
+        assert!(!seen("ft8").speech);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn the_meter_tells_silence_from_speech_and_loss_from_delivery() {

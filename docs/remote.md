@@ -53,6 +53,9 @@ With the station elsewhere, "Your audio" in Settings > Audio lists *this* comput
 - **Browsers and the microphone:** a browser only allows a microphone on https or localhost, and the service is plain
   http. Reach it through an SSH tunnel, `ssh -L 14747:<station>:14747 <you>@<computer>`, and open
   `http://localhost:14747`: that counts as local, so the microphone works. Listening needs no tunnel.
+- **Voice to text** is done on the computer you are at, by the desktop app: the speech model is downloaded and run
+  there, from the same audio, and the station's own voice to text is turned off when you connect. It works only while
+  you are connected. In a browser, voice to text still runs on the station.
 - **Voice memories** are not recorded from a remote computer yet.
 
 ### Transmitting from another computer

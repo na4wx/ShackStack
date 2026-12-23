@@ -10,6 +10,7 @@ mod midi;
 
 use shackstack_domain::module::ModeProvider;
 use shackstack_domain::protocol::{Command, Reply, StationError};
+use shackstack_engine::remote_audio::REMOTE_HEADSET;
 use shackstack_engine::{carry_over, Registry, Station, StopHandle};
 use shackstack_remote::{Remote, Saved};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -83,7 +84,9 @@ fn remote_connect(
     let _ = station.handle(Command::CloseSource);
     let _ = station.handle(Command::DisconnectRig);
     drop(station);
-    *workers(&app) = here::Here::default();
+    let mut here = here::Here::default();
+    here.receiving = Some(here::receive(remote.clone(), app.0.clone(), here.shared.clone()));
+    *workers(&app) = here;
     *app.2.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(remote);
     Ok(address)
 }
@@ -115,13 +118,11 @@ fn workers(app: &App) -> MutexGuard<'_, here::Here> {
 /// Plays the remote station's received audio on `device` here, or stops.
 #[tauri::command(async)]
 fn here_listen(app: State<'_, App>, device: Option<String>) -> Result<(), String> {
-    let mut here = workers(&app);
-    here.listening = None;
-    if let Some(device) = device {
-        let remote = remote(&app).ok_or("Not connected to another computer's station.")?;
-        here.listening = Some(here::listen(remote, &device)?);
+    if device.is_some() && remote(&app).is_none() {
+        return Err("Not connected to another computer's station.".into());
     }
-    Ok(())
+    let shared = workers(&app).shared.clone();
+    shared.play_on(device.as_deref())
 }
 
 /// Sends this computer's microphone `device` to the remote station, or stops.
@@ -152,9 +153,32 @@ fn remote_status(app: State<'_, App>) -> Option<String> {
 #[tauri::command(async)]
 fn command(app: State<'_, App>, command: Command) -> Result<Reply, StationError> {
     if let Some(remote) = remote(&app) {
-        return remote.command(&command);
+        return run_remote(&app, &remote, command);
     }
     lock(&app.0).handle(command)
+}
+
+/// A command while another computer's station is being run. Voice to text stays on this computer,
+/// and so does the listening volume; everything else goes to the station.
+fn run_remote(app: &App, remote: &Remote, command: Command) -> Result<Reply, StationError> {
+    match command {
+        Command::Transcription
+        | Command::SetTranscription { .. }
+        | Command::DownloadSpeechModel { .. }
+        | Command::CancelSpeechDownload
+        | Command::DeleteSpeechModel { .. } => lock(&app.0).handle(command),
+        Command::SetMonitor { output_id: Some(id), volume } if id == REMOTE_HEADSET => {
+            workers(app).shared.set_volume(volume);
+            remote.command(&Command::SetMonitor { output_id: Some(id), volume: 1.0 })
+        }
+        command => {
+            let reply = remote.command(&command);
+            if let Ok(Reply::Snapshot(snap)) = &reply {
+                workers(app).shared.saw(here::Seen::of(snap));
+            }
+            reply
+        }
+    }
 }
 
 #[tauri::command(async)]

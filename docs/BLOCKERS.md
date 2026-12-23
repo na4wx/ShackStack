@@ -101,9 +101,33 @@ quick actions; an APRS position-beacon builder; WSPR's random transmit percentag
 
 ## Radio meters and power (2026-12-21): simulated radio only
 S meter, power out, ALC, SWR and the power setting for current Yaesu radios, from the FT-991A CAT manual (a copy at
-rigpix.com). Tested with simulated radios only. To check on the FT-991A: that the meters move, that the transmit
+rigpix.com). Tested with simulated radios; on 2026-12-22 the S meter was also seen moving on the operator's FT-991A
+from the remote desktop app. To check on the FT-991A: that the transmit
 meters appear while keyed (dummy load, low power), and that the power slider changes the radio. The manual gives no
 conversion. S units and watts come from Hamlib's FT-991 tables (`apps/desktop/src/calibration.ts`; the S table is
 marked unconfirmed there) and have not been compared with the radio's own meters. Other Yaesu models use the same
 tables, which will be wrong for watts on a 200 W FTDX101MP. ALC and SWR are unscaled, so there is no high-SWR
 warning. Other makes are not read.
+
+- **Voice to text on the desktop app for a remote station** (2026-12-22): built and linted, but not run with a speech
+  model against a live remote station, so no transcript has been seen this way.
+
+## Open: no transmit audio from the remote desktop app (2026-12-22)
+The operator reported that talking from the Mac desktop app, station on Linux, FT-991A in Voice (FM), sent no audio
+out of the radio. On the Mac the built-in microphone opened on each press and macOS allowed it. Whether the audio
+reached the station is not known. Not yet checked: radio menus 074 (FM mic select, REAR) and 077 (FM port select,
+USB), from a community FT-991A wiki, not Yaesu; the Linux playback volume of the radio's USB codec and the app's
+transmit level (see B24); the same in SSB (menus 106 and 109).
+
+The level bar beside Hold to talk (2026-12-22) shows the microphone level and whether the station takes the audio.
+It was checked with unit tests and a browser with a pretend microphone and a refusing station. It has not been seen
+during a real talk.
+
+## Reported, cause unknown (2026-12-22)
+"Failed to start audio unit" (the macOS audio library) was reported by the operator. It was not on screen when
+looked for, and what triggers it is not known.
+
+## Operating panel and mode tuning (2026-12-22): tuning not tried on a radio
+Choosing an operating mode sets the radio mode and tunes to the mode's usual frequency. Tried with a pretend radio
+only. SSTV always selects USB; its frequencies are all on 20 m and above. At 1024x600 the FT8 decode list shows about
+one row when the queue bar is present; at 800x480 the band keys scroll sideways.

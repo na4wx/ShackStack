@@ -252,7 +252,24 @@ impl Station {
 
     /// Takes a block of received audio.
     pub(crate) fn hear_speech(&mut self, block: &[f32], rate: u32) {
-        if !self.hearing_voice() || self.tx.state() == TxState::Transmitting {
+        let speech = self.hearing_voice() && self.tx.state() != TxState::Transmitting;
+        self.detect(block, rate, speech);
+    }
+
+    /// Whether voice to text is turned on here.
+    pub fn transcribing(&self) -> bool {
+        self.transcriber.enabled
+    }
+
+    /// Takes a block of audio received by a station on another computer, so that the speech is
+    /// recognised on this one. `speech` says whether that station is receiving a voice mode now.
+    pub fn hear_elsewhere(&mut self, block: &[f32], rate: u32, speech: bool) {
+        let speech = speech && self.transcriber.enabled;
+        self.detect(block, rate, speech);
+    }
+
+    fn detect(&mut self, block: &[f32], rate: u32, speech: bool) {
+        if !speech {
             self.transcriber.detector = None;
             return;
         }
