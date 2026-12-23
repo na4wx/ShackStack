@@ -58,6 +58,12 @@ With the station elsewhere, "Your audio" in Settings > Audio lists *this* comput
   you are connected. In a browser, voice to text still runs on the station.
 - **Voice memories** are not recorded from a remote computer yet.
 
+### FT-991A: no audio on transmit in FM
+The radio takes its transmit audio from the microphone or the rear data jack unless told to use USB. Set menu **074 FM
+MIC SELECT** to `REAR` and **077 FM PKT PORT SELECT** to `USB` (its factory value is `DATA`). This made FM talk work on
+the operator's radio. SSB and AM have their own pairs of menus (106/109 and 045/048), not yet tried. Set 074 back to
+`MIC` if the hand microphone stops working.
+
 ### Transmitting from another computer
 Off by default: the service cannot key the radio, and talking goes to a test file. The operator at the station
 turns it on by starting the service with the flag **`--allow-radio-transmit`**. It refuses to start with the

@@ -5,13 +5,6 @@ list because other documents refer to them. Last updated 2026-12-23.
 
 ## Open problems
 
-**No transmit audio from the remote desktop app (2026-12-22).** Talking from the Mac app, station on Linux, FT-991A
-in Voice (FM), sent no audio out of the radio. On the Mac the microphone opened on each press and macOS allowed it.
-Whether the audio reached the station is not known; the level bar added beside Hold to talk shows that, and has not
-been seen during a real talk. Not yet checked: radio menus 074 (FM mic select, REAR) and 077 (FM port select, USB),
-from a community FT-991A wiki, not Yaesu; the same in SSB (menus 106 and 109); the Linux playback volume of the
-radio's USB codec and the app's transmit level (see B24).
-
 **"Failed to start audio unit" (2026-12-22).** A macOS audio error the operator saw. It was not on screen when looked
 for, and what triggers it is not known.
 
@@ -21,7 +14,7 @@ for, and what triggers it is not known.
 |---|---|---|
 | B1 | Transmit safety: STOP, quitting the app, unplugging the cable while keyed; RTS, DTR and VOX PTT; the pulse when a port opens ([bench checklist](bench-checklist.md)) | CAT keying of an FT-991A worked from the headless service (2026-12-21). A killed app cannot release PTT |
 | B4 | Another station decoding our FT8/FT4 | FT8 was sent twice on 14.074 MHz; no decode of it by anyone was seen. FT4 transmit never sent |
-| B24 | Voice and other modes from the desktop app's remote mode, and from a browser | Listening works in the desktop app. A browser microphone needs https or localhost; browser audio is untested. The transmit level chosen on the Linux machine was 60%, with the codec's ALSA `PCM` control at 100% (at 70% the ALC showed nothing). That is an estimate, not a measurement. Latency is not measured |
+| B24 | Voice and other modes from the desktop app's remote mode, and from a browser | Listening works in the desktop app, and talking in FM worked from the Mac to an FT-991A (2026-12-23) after its [radio menus](remote.md) were set. SSB and AM voice are not confirmed. A browser microphone needs https or localhost; browser audio is untested. The transmit level chosen on the Linux machine was 60%, with the codec's ALSA `PCM` control at 100% (at 70% the ALC showed nothing). That is an estimate, not a measurement. Latency is not measured |
 | - | Transmit meters and power slider | S meter seen moving (2026-12-22). PO, ALC and SWR simulated only. S and watt scales come from Hamlib's FT-991 tables (`apps/desktop/src/calibration.ts`, S table marked unconfirmed there), not compared with the radio; other models use them too, which is wrong for watts on a 200 W radio. ALC and SWR have no units, so there is no high-SWR warning |
 | - | Mode selection tuning the radio | Tried with a pretend radio only |
 | - | Calling queue **Work** and **Repeat** | Engine tests with a pretend radio; not used with a real one |

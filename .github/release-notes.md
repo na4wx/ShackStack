@@ -12,8 +12,8 @@ ShackStack 0.2.0, an amateur radio station application. Still an early release.
 - Fixes for FT-991A CAT dropping, audio falling behind on slow computers, and live decoding.
 
 **Please read before installing**
-- **Known problem:** voice sent from the Mac desktop app to a remote FT-991A in FM produced no audio from the radio.
-  The cause is not yet known.
+- **FT-991A, no audio on transmit in FM:** set radio menu 074 (FM MIC SELECT) to `REAR` and 077 (FM PKT PORT SELECT)
+  to `USB`. See `docs/remote.md`.
 - **Transmit has had little testing on a real radio** (FT8 from the headless service). Use a dummy load and low power
   first, and follow `docs/bench-checklist.md`.
 - ALC and SWR have no units, so there is no high-SWR warning.
