@@ -1,20 +1,27 @@
-An early build of ShackStack, an amateur radio station application.
+ShackStack 0.2.0, an amateur radio station application. Still an early release.
 
-**Changed in 0.1.3** (not yet tried on the computer that showed the faults)
-- New setting, Settings > Appearance > "Low power", for a small computer or remote desktop: no waterfall, and
-  the screen is redrawn less often.
-- With the setting off, the screen is now redrawn only when something has changed, and less often.
-- Linux: the sound card is read with a larger buffer, meant to stop samples being lost on a busy computer.
-- Windows: fixed an occasional "Access is denied" when starting an FT8 or similar decoder.
+**New since 0.1.3**
+- Run a station from another computer: the desktop app remembers stations and their tokens, plays the received audio
+  (up to 400%), sends your microphone, and chooses the radio's audio devices.
+- A radio-style operating panel. Choosing a mode sets the radio's mode and tunes to the usual frequency.
+- S meter, power out, ALC, SWR and a power setting for current Yaesu radios.
+- A calling queue, repeated CQ and beacons, a macro editor, and country and distance on decodes.
+- A microphone level bar beside Hold to talk.
+- Voice to text for a remote station runs on the computer you are at, not the one at the radio.
+- The headless station service can transmit, only if started with `--allow-radio-transmit`.
+- Fixes for FT-991A CAT dropping, audio falling behind on slow computers, and live decoding.
 
 **Please read before installing**
-- **Transmit has never been tried on a real radio.** For a first test use a dummy load and low power, and follow
-  `docs/bench-checklist.md`.
+- **Known problem:** voice sent from the Mac desktop app to a remote FT-991A in FM produced no audio from the radio.
+  The cause is not yet known.
+- **Transmit has had little testing on a real radio** (FT8 from the headless service). Use a dummy load and low power
+  first, and follow `docs/bench-checklist.md`.
+- ALC and SWR have no units, so there is no high-SWR warning.
 - Most modes have only been checked against their own signals. See `docs/BLOCKERS.md`.
-- The installers are **not signed**, so macOS and Windows will warn that the developer is unknown. On macOS,
-  after the first attempt to open it, allow it under System Settings > Privacy & Security.
-- Linux needs Debian 12, Ubuntu 22.04 or newer (the 0.1.0 Linux packages only ran on very new systems).
-- The Linux and Windows apps are built and tested automatically but have had little use by people.
+- Use 0.2.0 on both ends of a remote connection.
+- The installers are **not signed**, so macOS and Windows will warn that the developer is unknown. On macOS, after the
+  first attempt to open it, allow it under System Settings > Privacy & Security.
+- Linux needs Debian 12, Ubuntu 22.04 or newer. The Windows app has never been opened by a person.
 
 **Which file**
 | System | File |

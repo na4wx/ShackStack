@@ -3238,7 +3238,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-audio"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "cpal",
  "rtrb",
@@ -3249,7 +3249,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-builtins"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "shackstack-domain",
  "shackstack-dsp",
@@ -3269,7 +3269,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-desktop"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "serde",
  "shackstack-audio",
@@ -3284,7 +3284,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-domain"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "semver",
  "serde",
@@ -3295,7 +3295,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-dsp"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "hound",
  "rustfft",
@@ -3304,7 +3304,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-engine"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "semver",
@@ -3329,7 +3329,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-mode-ardop"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "cc",
  "shackstack-domain",
@@ -3339,14 +3339,14 @@ dependencies = [
 
 [[package]]
 name = "shackstack-mode-cw"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "shackstack-domain",
 ]
 
 [[package]]
 name = "shackstack-mode-digital-voice"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "cc",
  "shackstack-domain",
@@ -3355,14 +3355,14 @@ dependencies = [
 
 [[package]]
 name = "shackstack-mode-example-level"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "shackstack-domain",
 ]
 
 [[package]]
 name = "shackstack-mode-fldigi"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "cc",
  "shackstack-domain",
@@ -3371,7 +3371,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-mode-ft8"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "cc",
  "rustfft",
@@ -3381,7 +3381,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-mode-js8"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "cc",
  "regex",
@@ -3390,7 +3390,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-mode-keyboard"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "shackstack-domain",
  "shackstack-dsp",
@@ -3398,7 +3398,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-mode-packet"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "shackstack-domain",
  "shackstack-dsp",
@@ -3406,7 +3406,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-mode-signal-inspector"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "rustfft",
  "shackstack-domain",
@@ -3415,7 +3415,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-mode-sstv"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "shackstack-domain",
  "shackstack-dsp",
@@ -3423,7 +3423,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-mode-voice"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "shackstack-domain",
  "shackstack-dsp",
@@ -3431,7 +3431,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-mode-wsjtx"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "shackstack-domain",
  "shackstack-dsp",
@@ -3439,7 +3439,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-orbit"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "sgp4",
@@ -3448,7 +3448,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-plugins"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3461,7 +3461,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-remote"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3470,14 +3470,14 @@ dependencies = [
 
 [[package]]
 name = "shackstack-rig"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "serialport",
 ]
 
 [[package]]
 name = "shackstack-sdr"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "hound",
@@ -3489,7 +3489,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-services"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "serde",
@@ -3499,7 +3499,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-stationd"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "axum",
  "getrandom 0.4.4",
@@ -3518,7 +3518,7 @@ dependencies = [
 
 [[package]]
 name = "shackstack-storage"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -3528,14 +3528,14 @@ dependencies = [
 
 [[package]]
 name = "shackstack-transcribe"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "shackstack-winlink"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "thiserror 2.0.21",

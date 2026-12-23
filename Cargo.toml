@@ -4,7 +4,7 @@ members = ["crates/*", "modules/builtins", "modules/modes/*", "apps/stationd", "
 default-members = ["crates/*", "modules/builtins", "modules/modes/*", "apps/stationd"]
 
 [workspace.package]
-version = "0.1.3"
+version = "0.2.0"
 edition = "2021"
 publish = false
 license = "GPL-3.0-or-later"
