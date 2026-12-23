@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { local, message, send, takeControl } from "./api";
 import { hereMic, REMOTE_MIC } from "./here";
+import MicMeter from "./MicMeter";
 import { PREF, pref } from "./prefs";
 import { onControl, ordered, stopTx, typing, useControl } from "./controls";
 import HandKey from "./HandKey";
@@ -194,6 +195,7 @@ export default function Transmit({ snap, settings, change, run, theirs, theirSnr
             onKeyUp={(e) => e.key === " " && talk(false)}>
             <Icon name="mic" size={20} />{snap.talking ? (tx.radiates ? "ON THE AIR" : "Recording to test file") : "Hold to talk"}
           </button>
+          {mic && !local() && <MicMeter holding={holding} />}
           {!mic && <button type="button" onClick={setUpAudio}><Icon name="mic" />Choose a microphone…</button>}
         </div>
       ) : !slotted && !picturesOnly && (

@@ -1,6 +1,7 @@
 // The browser's half of "use this computer's speakers and microphone": it plays what the station
 // hears and sends what the microphone picks up, over the same plain-HTTP connection as everything else.
 import { headers } from "./api";
+import type { MicReading } from "./here";
 
 const JITTER_S = 0.2;
 const MAX_AHEAD_S = 1;
@@ -73,6 +74,15 @@ export function stopListening() {
 }
 
 let mic: { stop: () => void } | null = null;
+let meter: Omit<MicReading, "ms"> & { started: number } | null = null;
+
+/** The same reading the desktop app gives: level, and whether the station is taking the audio. */
+export function micLevel() {
+  if (!meter) return null;
+  const reading = { ...meter, ms: Date.now() - meter.started };
+  meter.now = 0;
+  return reading;
+}
 
 /** Sends this computer's microphone to the station until [`stopMic`]. */
 export async function startMic() {
@@ -87,19 +97,34 @@ export async function startMic() {
   });
   const ctx = new AudioContext();
   const source = ctx.createMediaStreamSource(stream);
+  const reading = (meter = { started: Date.now(), now: 0, best: 0, captured: false as boolean, reached: 0, problem: null as string | null });
   const node = ctx.createScriptProcessor(2048, 1, 1);
   let sending: Promise<unknown> = Promise.resolve();
   let waiting = 0;
   node.onaudioprocess = (e) => {
     const input = e.inputBuffer.getChannelData(0);
     const pcm = new Int16Array(input.length);
-    for (let i = 0; i < input.length; i++) pcm[i] = Math.max(-1, Math.min(1, input[i])) * 32767;
+    for (let i = 0; i < input.length; i++) {
+      pcm[i] = Math.max(-1, Math.min(1, input[i])) * 32767;
+      reading.now = Math.max(reading.now, Math.abs(input[i]));
+    }
+    reading.best = Math.max(reading.best, reading.now);
+    reading.captured = true;
     // In order, and never a long queue: late speech is worse than missing speech.
     if (waiting > 20) return;
     waiting++;
     sending = sending
       .then(() => fetch(`/api/mic?rate=${Math.round(ctx.sampleRate)}`, { method: "POST", headers: headers(), body: pcm }))
-      .catch(() => {})
+      .then(async (res) => {
+        if (!res.ok) reading.problem = `The station refused the audio (${res.status}).`;
+        else if (await res.json()) {
+          reading.reached++;
+          reading.problem = null;
+        }
+      })
+      .catch(() => {
+        reading.problem = "The station is not reachable.";
+      })
       .finally(() => waiting--);
   };
   source.connect(node);

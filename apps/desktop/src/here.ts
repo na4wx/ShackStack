@@ -3,7 +3,7 @@
 // computer's station. A browser uses its own audio; the desktop app uses its own devices from Rust.
 import { invoke } from "@tauri-apps/api/core";
 import { desktop, send } from "./api";
-import { canListen, canSpeak, startListening, startMic, stopListening, stopMic } from "./webAudio";
+import { canListen, canSpeak, micLevel, startListening, startMic, stopListening, stopMic } from "./webAudio";
 import type { AudioDevice } from "../../../packages/contracts/generated/AudioDevice";
 
 /** What the station calls the connecting computer's headset and microphone. */
@@ -43,4 +43,21 @@ export async function hereMic(device: string, on: boolean): Promise<void> {
   if (desktop) await invoke("here_mic", { device: on ? device : null });
   else if (on) await startMic();
   else stopMic();
+}
+
+/** What the microphone here picked up, and what became of it. */
+export interface MicReading {
+  /** How long ago this talk's microphone opened. */
+  ms: number;
+  /** Loudest sample since the last reading, and since the talk began; 1 is full scale. */
+  now: number;
+  best: number;
+  captured: boolean;
+  /** Blocks of audio the station took. */
+  reached: number;
+  problem: string | null;
+}
+
+export async function hereMicLevel(): Promise<MicReading | null> {
+  return desktop ? invoke<MicReading | null>("here_mic_level") : micLevel();
 }

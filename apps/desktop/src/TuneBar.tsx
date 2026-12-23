@@ -116,7 +116,7 @@ export default function TuneBar({ snap, manualHz, setManualHz, chooseMode, conne
       </label>
       {!!active?.frequencies.length && (
         <label className="presets">
-          <span className="label">{active.name} frequencies</span>
+          <span className="label">Frequencies</span>
           <select aria-label="Usual frequencies" value="" disabled={locked}
             onChange={(e) => tune(+e.target.value, active.radio_mode || null)}>
             <option value="">Go to…</option>
@@ -125,6 +125,11 @@ export default function TuneBar({ snap, manualHz, setManualHz, chooseMode, conne
             ))}
           </select>
         </label>
+      )}
+      {fm && rig && !can && <span className="muted">Set repeater shift and tone on the radio.</span>}
+      {fm && can && (
+        <button className="rpt" aria-expanded={fmOpen} aria-label="Repeater settings" title="Repeater shift and tone"
+          onClick={() => setFmOpen(!fmOpen)}>RPT</button>
       )}
       <div className="keys">
         <div className="field">
@@ -159,10 +164,6 @@ export default function TuneBar({ snap, manualHz, setManualHz, chooseMode, conne
           </div>
         )}
       </div>
-      {fm && rig && !can && <span className="muted">Set repeater shift and tone on the radio.</span>}
-      {fm && can && (
-        <button aria-expanded={fmOpen} onClick={() => setFmOpen(!fmOpen)}><Icon name="antenna" />Repeater…</button>
-      )}
       {!snap?.rig && !recorded && <button className="connect" onClick={connectRadio}><Icon name="radio" />Connect radio…</button>}
       {snap?.rig && !rig && <span className="warn">Radio: {snap.rig.error}</span>}
       {problem && <span className="warn" role="status" title={problem}>{problem}</span>}

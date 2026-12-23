@@ -131,9 +131,16 @@ fn here_mic(app: State<'_, App>, device: Option<String>) -> Result<(), String> {
     here.talking = None;
     if let Some(device) = device {
         let remote = remote(&app).ok_or("Not connected to another computer's station.")?;
-        here.talking = Some(here::talk(remote, &device)?);
+        let meter = here.meter.clone();
+        here.talking = Some(here::talk(remote, &device, meter)?);
     }
     Ok(())
+}
+
+/// The microphone level and whether the station is taking the audio; nothing before the first talk.
+#[tauri::command]
+fn here_mic_level(app: State<'_, App>) -> Option<here::MicReading> {
+    workers(&app).meter.lock().unwrap_or_else(std::sync::PoisonError::into_inner).read()
 }
 
 /// The address of the station being run, or nothing when it is this computer.
@@ -253,7 +260,8 @@ fn main() {
             remote_lease,
             here_devices,
             here_listen,
-            here_mic
+            here_mic,
+            here_mic_level
         ])
         .build(context)
         .expect("failed to start the desktop shell")
