@@ -89,3 +89,7 @@ On one FT-991A the codec reset every few seconds because the kernel's `usbhid` d
 (08bb:29b3); a udev rule keeping `usbhid` off it cured that. Its audio also ran about 2% slow until the cable moved
 from a hub to a port directly on the PC, which stopped FT8 from decoding. After both, a 30-minute soak lost nothing
 (2026-12-17). Why either happens is not known. The desktop app's CPU use has not been measured on such a machine.
+
+## PTT footswitch (2026-12-23): not tried with the pedal
+F13 (talk) and F14 (STOP) were checked with key events in a browser only. Whether the keys `ptt_host.py` presses
+arrive as F13 and F14 in the desktop app, on macOS and Linux, has not been tried.

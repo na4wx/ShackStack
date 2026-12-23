@@ -151,7 +151,8 @@ export default function App() {
   }, [heights]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "." && (e.ctrlKey || e.metaKey)) void stopTx().catch(() => {});
+      // F14 is the footswitch's second pedal.
+      if ((e.key === "." && (e.ctrlKey || e.metaKey)) || e.key === "F14" || e.code === "F14") void stopTx().catch(() => {});
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

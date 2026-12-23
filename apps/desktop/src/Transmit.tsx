@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { local, message, send, takeControl } from "./api";
 import { hereMic, REMOTE_MIC } from "./here";
 import MicMeter from "./MicMeter";
@@ -115,8 +115,19 @@ export default function Transmit({ snap, settings, change, run, theirs, theirSnr
   const fillMacro = (n: number) => {
     if (takesMacros && macros[n - 1]) void macro(macros[n - 1].template);
   };
+  /** The footswitch (tools/ptt-footswitch) sends F13, which no control uses, so focus does not matter. */
+  const pedal = useRef(false);
+  const isPedal = (e: KeyboardEvent) => e.key === "F13" || e.code === "F13";
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
+      if (isPedal(e)) {
+        e.preventDefault();
+        if (!e.repeat && canTalk && !holding) {
+          pedal.current = true;
+          talk(true);
+        }
+        return;
+      }
       const fn = /^F([1-9])$/.exec(e.key);
       if (fn && takesMacros && macros[+fn[1] - 1]) {
         e.preventDefault();
@@ -127,6 +138,10 @@ export default function Transmit({ snap, settings, change, run, theirs, theirSnr
       talk(true);
     };
     const lift = (e: KeyboardEvent) => {
+      if (isPedal(e) && pedal.current) {
+        pedal.current = false;
+        talk(false);
+      }
       if (e.key === " " && holding && !typing(e.target)) talk(false);
     };
     window.addEventListener("keydown", press);

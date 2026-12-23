@@ -12,8 +12,9 @@ const ACTIONS: [string, string][] = [
   ...[1, 2, 3, 4, 5].map((n): [string, string] => [`macro_${n}`, `Macro ${n} (fills the message, does not send)`]),
 ];
 const SHORTCUTS: [string, string][] = [
-  ["Ctrl/Cmd + .", "STOP TX"],
+  ["Ctrl/Cmd + . or F14", "STOP TX"],
   ["Space (hold)", "Talk, in a voice mode, when no control has the focus"],
+  ["F13 (hold)", "Talk, in a voice mode; what a USB footswitch sends"],
   ["Alt + Up / Down", "Previous or next mode"],
   ["F1 to F9", "Fill the message from a macro (does not send)"],
   ["[ and ]", "Hand key, when switched on in CW"],

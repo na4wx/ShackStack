@@ -169,7 +169,7 @@ and the audio also ran slow until the cable was moved to a port directly on the 
 | [Demo walkthrough](docs/DEMO.md) | [Architecture decisions](docs/adr/0001-architecture.md) |
 | [First transmit test](docs/bench-checklist.md) | [Progress](docs/PROGRESS.md) and [blockers](docs/BLOCKERS.md) |
 | [Remote use and API](docs/remote.md) | [Plugin SDK](sdk/README.md) and [packaging](docs/packaging.md) |
-| | [Dependencies and licensing](docs/dependencies.md) |
+| [USB PTT footswitch](tools/ptt-footswitch/README.md) | [Dependencies and licensing](docs/dependencies.md) |
 
 ## Credits and license
 
