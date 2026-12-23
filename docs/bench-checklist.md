@@ -1,6 +1,6 @@
 # First test on a real radio
 
-ShackStack has never keyed a real radio. With a radio connected and its audio chosen in Settings, talk and
+ShackStack has keyed a real radio only by CAT on an FT-991A, and the checks below have not all been done. With a radio connected and its audio chosen in Settings, talk and
 send transmit on it. For the first test use a **dummy load, minimum power**, and keep a way to remove power
 from the radio within reach.
 
