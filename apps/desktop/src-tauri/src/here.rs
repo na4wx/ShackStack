@@ -5,7 +5,7 @@
 //! computer's own sound devices, over the same connection as the commands.
 
 use shackstack_audio::CpalBackend;
-use shackstack_domain::protocol::{Command, Snapshot, TxState};
+use shackstack_domain::protocol::{Command, Reply, Snapshot, TxState};
 use shackstack_engine::live::{AudioBackend, Playback};
 use shackstack_engine::remote_audio::REMOTE_HEADSET;
 use shackstack_engine::Station;
@@ -115,16 +115,6 @@ pub struct Seen {
     pub monitor: Option<String>,
 }
 
-impl Seen {
-    pub fn of(snap: &Snapshot) -> Self {
-        let voice = snap.modules.iter().any(|m| {
-            Some(&m.manifest.id) == snap.active_module.as_ref()
-                && m.manifest.capabilities.iter().any(|c| c == "voice_clips")
-        });
-        Self { speech: voice && snap.tx.state != TxState::Transmitting, monitor: snap.monitor_id.clone() }
-    }
-}
-
 /// What the receiving loop shares with the window's commands.
 #[derive(Default)]
 pub struct Receiving {
@@ -132,6 +122,8 @@ pub struct Receiving {
     /// Applied here, so that the audio recognised does not depend on how loud it is played.
     volume: Mutex<f32>,
     seen: Mutex<Seen>,
+    /// The station's voice modes. Its snapshots carry the mode list only when the window lacks it.
+    voice: Mutex<Option<Vec<String>>>,
 }
 
 fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -154,8 +146,18 @@ impl Receiving {
         *held(&self.volume) = volume;
     }
 
-    pub fn saw(&self, seen: Seen) {
-        *held(&self.seen) = seen;
+    pub fn saw(&self, snap: &Snapshot) {
+        let mut voice = held(&self.voice);
+        if !snap.modules.is_empty() {
+            let spoken =
+                snap.modules.iter().filter(|m| m.manifest.capabilities.iter().any(|c| c == "voice_clips"));
+            *voice = Some(spoken.map(|m| m.manifest.id.clone()).collect());
+        }
+        let speech = voice.as_ref().zip(snap.active_module.as_ref()).is_some_and(|(v, a)| v.contains(a));
+        *held(&self.seen) = Seen {
+            speech: speech && snap.tx.state != TxState::Transmitting,
+            monitor: snap.monitor_id.clone(),
+        };
     }
 }
 
@@ -174,6 +176,14 @@ pub fn receive(remote: Remote, station: Arc<Mutex<Station>>, shared: Arc<Receivi
         while !flag.load(Ordering::Relaxed) {
             std::thread::sleep(POLL);
             let transcribing = lock_station(&station).transcribing();
+            // The window may have had the list before this began, and then never be sent it again.
+            if transcribing && held(&shared.voice).is_none() {
+                if let Ok(Reply::Snapshot(snap)) =
+                    remote.command(&Command::Snapshot { after: 0, modules_rev: 0 })
+                {
+                    shared.saw(&snap);
+                }
+            }
             let seen = held(&shared.seen).clone();
             let wanted = transcribing && seen.speech;
             // The station offers the audio only while something is listening to it.
@@ -248,18 +258,27 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("shackstack-seen-{}", std::process::id()));
         let registry = Registry::with_extras(shackstack_builtins::providers, Vec::new()).unwrap().0;
         let mut station = Station::new(registry, dir.clone(), dir.clone()).unwrap();
-        let mut seen = |mode: &str| {
+        let shared = Receiving::default();
+        let mut ask = |mode: &str, modules_rev| {
             let id = format!("shackstack.mode.{mode}");
             station.handle(Command::SelectModule { id }).unwrap();
-            let Ok(shackstack_domain::protocol::Reply::Snapshot(snap)) =
-                station.handle(Command::Snapshot { after: 0, modules_rev: 0 })
-            else {
-                panic!("no snapshot");
-            };
-            Seen::of(&snap)
+            match station.handle(Command::Snapshot { after: 0, modules_rev }) {
+                Ok(Reply::Snapshot(snap)) => snap,
+                _ => panic!("no snapshot"),
+            }
         };
-        assert!(seen("usb").speech);
-        assert!(!seen("ft8").speech);
+        let speech = |snap: &Snapshot| {
+            shared.saw(snap);
+            held(&shared.seen).speech
+        };
+        let first = ask("usb", 0);
+        assert!(speech(&first));
+        // The window now holds the mode list, so the station leaves it out from then on.
+        let next = ask("usb", first.modules_rev);
+        assert!(next.modules.is_empty());
+        assert!(speech(&next), "voice mode forgotten once the list is left out");
+        assert!(!speech(&ask("ft8", first.modules_rev)));
+        assert!(speech(&ask("fm", first.modules_rev)));
         let _ = std::fs::remove_dir_all(dir);
     }
 

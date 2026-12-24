@@ -174,7 +174,7 @@ fn run_remote(app: &App, remote: &Remote, command: Command) -> Result<Reply, Sta
         command => {
             let reply = remote.command(&command);
             if let Ok(Reply::Snapshot(snap)) = &reply {
-                workers(app).shared.saw(here::Seen::of(snap));
+                workers(app).shared.saw(snap);
             }
             reply
         }
