@@ -3260,6 +3260,7 @@ dependencies = [
  "shackstack-mode-ft8",
  "shackstack-mode-js8",
  "shackstack-mode-keyboard",
+ "shackstack-mode-net",
  "shackstack-mode-packet",
  "shackstack-mode-signal-inspector",
  "shackstack-mode-sstv",
@@ -3317,6 +3318,7 @@ dependencies = [
  "shackstack-mode-ardop",
  "shackstack-mode-example-level",
  "shackstack-mode-ft8",
+ "shackstack-mode-net",
  "shackstack-mode-packet",
  "shackstack-orbit",
  "shackstack-rig",
@@ -3392,6 +3394,17 @@ dependencies = [
 name = "shackstack-mode-keyboard"
 version = "0.2.0"
 dependencies = [
+ "shackstack-domain",
+ "shackstack-dsp",
+]
+
+[[package]]
+name = "shackstack-mode-net"
+version = "0.2.0"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "rustfft",
+ "sha2",
  "shackstack-domain",
  "shackstack-dsp",
 ]

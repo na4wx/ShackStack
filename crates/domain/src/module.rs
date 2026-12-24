@@ -58,6 +58,8 @@ pub enum ViewKind {
     Decodes,
     /// Received pictures, drawn line by line.
     Picture,
+    /// A chat and file network: members and messages.
+    Net,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -265,6 +267,10 @@ pub trait ModeProvider: Send + Sync {
         _config: &crate::operating::LinkConfig,
     ) -> Result<Box<dyn crate::operating::Link>, ModuleError> {
         Err(ModuleError("This mode has no connected link.".into()))
+    }
+    /// Modes with the `net` capability join a chat and file network as `call`.
+    fn open_net(&self, _call: &str) -> Result<Box<dyn crate::net::NetDriver>, ModuleError> {
+        Err(ModuleError("This mode has no network.".into()))
     }
     /// `partner` answers that station; `None` starts a call of our own.
     fn exchange(&self, _call: &str, _grid: &str, _partner: Option<&str>) -> Option<Box<dyn Exchange>> {

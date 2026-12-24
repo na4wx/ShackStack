@@ -158,6 +158,11 @@ fn needs(command: &Command) -> Role {
         | LinkStart { .. }
         | LinkSend { .. }
         | LinkDisconnect
+        | NetStart { .. }
+        | NetStop
+        | NetSend { .. }
+        | NetPresent
+        | NetFile { .. }
         | SaveMidiBindings { .. }
         | RequestTransmit { .. } => Role::Operator,
         TuneAudio { .. } | HandKey { .. } => Role::Admin,
@@ -182,6 +187,8 @@ fn transmits(command: &Command) -> bool {
             | LinkStart { .. }
             | LinkSend { .. }
             | LinkDisconnect
+            | NetStart { .. }
+            | NetSend { .. }
             | HandKey { .. }
             | RequestTransmit { .. }
             | ArmRadioTransmit { .. }

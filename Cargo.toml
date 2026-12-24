@@ -27,6 +27,7 @@ shackstack-sdr = { path = "crates/sdr" }
 shackstack-mode-sstv = { path = "modules/modes/sstv" }
 shackstack-mode-js8 = { path = "modules/modes/js8" }
 shackstack-mode-ardop = { path = "modules/modes/ardop" }
+shackstack-mode-net = { path = "modules/modes/net" }
 shackstack-winlink = { path = "crates/winlink" }
 shackstack-transcribe = { path = "crates/transcribe" }
 shackstack-mode-digital-voice = { path = "modules/modes/digital-voice" }
@@ -64,4 +65,8 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.shackstack-mode-ardop]
+opt-level = 3
+
+# The modem must keep up with the audio in debug builds too.
+[profile.dev.package.shackstack-mode-net]
 opt-level = 3

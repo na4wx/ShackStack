@@ -58,6 +58,26 @@ pub enum Command {
     LinkDisconnect,
     /// Ends the session at once without transmitting anything more.
     LinkAbort,
+    /// Switches the chat and file network on. From then it transmits by itself,
+    /// through the transmit coordinator, until switched off or STOP.
+    NetStart {
+        settings: crate::net::NetSettings,
+        #[ts(type = "number")]
+        generation: u64,
+    },
+    /// Says goodbye to the net and switches it off.
+    NetStop,
+    /// Sends to one station on the net, or to everyone when `to` is `None`.
+    NetSend {
+        to: Option<String>,
+        content: crate::net::NetContent,
+    },
+    /// The operator is at the controls.
+    NetPresent,
+    /// The content of a message that is a file.
+    NetFile {
+        id: u32,
+    },
     GetAlertRules,
     SetAlertRules {
         rules: crate::alerts::AlertRules,
@@ -1021,6 +1041,7 @@ pub struct Snapshot {
 #[ts(export)]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum Reply {
+    NetFile(crate::net::NetFile),
     Accessories(Box<crate::accessory::AccessoryStatus>),
     LocalAi(Box<crate::assist::LocalAiStatus>),
     AlertRules(crate::alerts::AlertRules),

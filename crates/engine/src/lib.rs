@@ -18,6 +18,7 @@ mod link;
 pub mod live;
 mod mail;
 mod midi;
+mod net;
 mod online;
 mod operating;
 mod places;

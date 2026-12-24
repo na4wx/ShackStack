@@ -393,6 +393,15 @@ impl Station {
             Command::LinkSend { text } => self.link_send(&text)?,
             Command::LinkDisconnect => self.link_disconnect()?,
             Command::LinkAbort => self.abort_link("aborted."),
+            Command::NetStart { settings, generation } => {
+                self.fresh(generation)?;
+                self.ready_radio()?;
+                self.start_net(settings)?;
+            }
+            Command::NetStop => self.stop_net(),
+            Command::NetSend { to, content } => self.net_send(to.as_deref(), content)?,
+            Command::NetPresent => self.net_present(),
+            Command::NetFile { id } => return Ok(Reply::NetFile(self.net_file(id)?)),
             Command::ArmTestTransmit { dial_hz, minutes } => self.arm_test(dial_hz, minutes)?,
             Command::TransmitMessage { text, audio_hz, parity, generation } => {
                 self.fresh(generation)?;
@@ -560,6 +569,7 @@ impl Station {
         self.reopen_rig();
         self.follow_sdr();
         self.drive_link();
+        self.drive_net();
         self.drive_tx();
         self.drive_automation();
         self.drive_talk();
@@ -808,7 +818,10 @@ impl Station {
         source.position += n;
         // The borrow of the buffer must end before the module call.
         let block = source.slice(start, start + n).to_vec();
-        if self.operating.link.is_some() {
+        if self.net_on() {
+            let rate = self.source.as_ref().map_or(0, |s| s.info.sample_rate);
+            self.feed_net(&block, rate);
+        } else if self.operating.link.is_some() {
             let rate = self.source.as_ref().map_or(0, |s| s.info.sample_rate);
             self.feed_link(&block, rate);
         } else {
@@ -1140,6 +1153,7 @@ impl Station {
     /// Prepares the new session first; on failure the current one keeps running.
     pub(crate) fn select_module(&mut self, id: &str) -> Result<(), StationError> {
         self.close_link();
+        self.close_net();
         let sample_rate = self.source.as_ref().map_or(12_000, |r| r.info.sample_rate);
         let utc_origin_s = self.source.as_ref().and_then(Source::utc_origin_s);
         let mut config = SessionConfig::new(sample_rate, self.analysis_hz);

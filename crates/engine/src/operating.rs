@@ -47,6 +47,7 @@ pub(crate) struct State {
     /// When it next goes out; unset while one is waiting to be sent or being sent.
     repeat_at: Option<f64>,
     pub link: Option<crate::link::Session>,
+    pub net: Option<crate::net::Session>,
 }
 
 /// Time to listen between repeats.
@@ -81,6 +82,7 @@ impl Station {
             assistant: self.operating.settings.clone(),
             queued: self.operating.queue.front().map(|q| q.line.clone()),
             link: self.operating.link.as_ref().map(|l| l.status.clone()),
+            net: self.net_status(),
         }
     }
 
@@ -219,6 +221,7 @@ impl Station {
         self.operating.settings.relay = false;
         self.operating.settings.heartbeat_minutes = 0;
         self.close_link();
+        self.halt_net("STOP TX was pressed.");
     }
 
     /// Gives the active mode's assistant to `call`, if it has one.

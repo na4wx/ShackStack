@@ -2,9 +2,14 @@
 import type { AssistantSettings } from "./AssistantSettings";
 import type { ContestSetting } from "./ContestSetting";
 import type { LinkStatus } from "./LinkStatus";
+import type { NetStatus } from "./NetStatus";
 
 export type OperatingStatus = { contest: ContestSetting, assistant: AssistantSettings, 
 /**
  * The next automatic transmission waiting to go out.
  */
-queued: string | null, link: LinkStatus | null, };
+queued: string | null, link: LinkStatus | null, 
+/**
+ * The chat and file network, while its mode is selected.
+ */
+net: NetStatus | null, };

@@ -607,3 +607,17 @@ button.quiet { border-style: dashed; color: var(--muted); }
 .mic-level.bad [role="status"] { color: var(--hot); font-weight: 700; }
 /* Voice modes: a trace to show something is being heard, and the room goes to what is read. */
 main .spectrum-wrap.thin { min-height: 48px; flex-basis: 48px !important; }
+
+/* The chat and file network. */
+.net { display: flex; flex-direction: column; gap: 8px; min-height: 0; height: 100%; }
+.net p { margin: 0; }
+.net-members { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; }
+.net-members button { display: flex; gap: 6px; align-items: baseline; }
+.net-members button[aria-pressed="true"] { border-color: var(--accent); }
+.net-log { flex: 1 1 auto; min-height: 90px; overflow: auto; padding: 8px 12px; background: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); }
+.net-log article { padding: 4px 0; }
+.net-log article.mine { border-left: 2px solid var(--accent); padding-left: 8px; }
+.net-log header { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-size: 12px; }
+.net-log p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.net .attachment { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.net .attachment img { flex-basis: 100%; max-width: min(100%, 420px); height: auto; border-radius: var(--radius); }

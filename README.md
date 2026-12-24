@@ -78,6 +78,7 @@ The radio checks were made with a Yaesu FT-991A on Linux Mint 22, mostly through
 | STOP TX and time-out timer | 🧪 | |
 | FT8/FT4 auto sequencing and calling queue | 🧪 | |
 | Repeated CQ and beacons | 🧪 | |
+| [ShackStack Net](docs/net-protocol.md): group chat, files and pictures with other stations | 🧪 | Our own [published protocol](docs/net-protocol-spec.md). Simulated only; never transmitted. US rules |
 
 ### Station and network
 
@@ -167,6 +168,7 @@ and the audio also ran slow until the cable was moved to a port directly on the 
 |---|---|
 | [Modes](docs/MODES.md) | [Plan](docs/PLAN.md) and [feature ledger](docs/feature-ledger.md) |
 | [Demo walkthrough](docs/DEMO.md) | [Architecture decisions](docs/adr/0001-architecture.md) |
+| [ShackStack Net design](docs/net-protocol.md) and [specification](docs/net-protocol-spec.md) |  |
 | [First transmit test](docs/bench-checklist.md) | [Progress](docs/PROGRESS.md) and [blockers](docs/BLOCKERS.md) |
 | [Remote use and API](docs/remote.md) | [Plugin SDK](sdk/README.md) and [packaging](docs/packaging.md) |
 | [USB PTT footswitch](tools/ptt-footswitch/README.md) | [Dependencies and licensing](docs/dependencies.md) |

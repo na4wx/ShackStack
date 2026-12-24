@@ -81,6 +81,8 @@ pub struct OperatingStatus {
     /// The next automatic transmission waiting to go out.
     pub queued: Option<String>,
     pub link: Option<LinkStatus>,
+    /// The chat and file network, while its mode is selected.
+    pub net: Option<crate::net::NetStatus>,
 }
 
 /// A message held for another station.

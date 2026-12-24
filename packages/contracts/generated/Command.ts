@@ -7,6 +7,8 @@ import type { ContestSetting } from "./ContestSetting";
 import type { LocalAiRequest } from "./LocalAiRequest";
 import type { Macro } from "./Macro";
 import type { MidiBinding } from "./MidiBinding";
+import type { NetContent } from "./NetContent";
+import type { NetSettings } from "./NetSettings";
 import type { NewContact } from "./NewContact";
 import type { Profile } from "./Profile";
 import type { Repeat } from "./Repeat";
@@ -21,7 +23,7 @@ winlink: boolean,
 /**
  * The Winlink account password, used for this session and not stored.
  */
-password: string, generation: number, } | { "type": "link_send", text: string, } | { "type": "link_disconnect" } | { "type": "link_abort" } | { "type": "get_alert_rules" } | { "type": "set_alert_rules", rules: AlertRules, } | { "type": "list_messages" } | { "type": "draft_message", to: string, body: string, transport: string, } | { "type": "delete_message", id: number, } | { "type": "connect_tnc", address: string, } | { "type": "disconnect_tnc" } | { "type": "map", practice: boolean, } | { "type": "set_elements", text: string, } | { "type": "satellites", hours: number, } | { "type": "snapshot", after: number, 
+password: string, generation: number, } | { "type": "link_send", text: string, } | { "type": "link_disconnect" } | { "type": "link_abort" } | { "type": "net_start", settings: NetSettings, generation: number, } | { "type": "net_stop" } | { "type": "net_send", to: string | null, content: NetContent, } | { "type": "net_present" } | { "type": "net_file", id: number, } | { "type": "get_alert_rules" } | { "type": "set_alert_rules", rules: AlertRules, } | { "type": "list_messages" } | { "type": "draft_message", to: string, body: string, transport: string, } | { "type": "delete_message", id: number, } | { "type": "connect_tnc", address: string, } | { "type": "disconnect_tnc" } | { "type": "map", practice: boolean, } | { "type": "set_elements", text: string, } | { "type": "satellites", hours: number, } | { "type": "snapshot", after: number, 
 /**
  * The `modules_rev` already held; the list is left out while it matches.
  */

@@ -229,7 +229,7 @@ export default function App() {
   const replayUtc = origin === null || !snap ? null : new Date(origin + snap.position_s * 1000).toISOString();
   const active = snap?.modules.find((m) => m.manifest.id === snap.active_module);
   // Voice has a transcript to read, so it splits like the text modes.
-  const split = active?.manifest.view === "transcript" || active?.manifest.capabilities.includes("voice_clips") ? "text" : "wide";
+  const split = ["transcript", "net"].includes(active?.manifest.view ?? "") || active?.manifest.capabilities.includes("voice_clips") ? "text" : "wide";
   const height = heights[split];
   // There is nothing to pick off a voice signal, so voice modes keep only a thin trace.
   const thin = !!active?.manifest.capabilities.includes("voice_clips");
@@ -424,7 +424,7 @@ export default function App() {
               )}
                 {!source ? (
                   <Welcome snap={snap} run={run} setUp={openSettings} practice={startPractice} />
-                ) : <ModulePanel practice={practice} snap={snap} events={events} onCall={setTheirs} onPick={pick} worked={worked}
+                ) : <ModulePanel radioReady={radioReady} practice={practice} snap={snap} events={events} onCall={setTheirs} onPick={pick} worked={worked}
                   onSelect={(hz) => void run({ type: "select_audio_frequency", hz: Math.round(hz), generation: snap.generation })}
                   onAnswer={exchanges && radioReady ? (call) => {
                     setTheirs(call);
@@ -432,11 +432,12 @@ export default function App() {
                   } : undefined}
                   onQueue={exchanges ? (call) => void run({ type: "queue_caller", call }) : undefined} />}
                 {exchanges && (source || snap.radio_ready) && <Queue snap={snap} audioHz={txSettings.audioHz} ready={radioReady} run={run} />}
-                {(source || snap.radio_ready) && active?.manifest.capabilities.some((c) => ["transmit", "image_send", "digital_voice"].includes(c)) && (
+                {/* The net screen has its own controls; there is nothing to type and key by hand. */}
+                {(source || snap.radio_ready) && active?.manifest.view !== "net" && active?.manifest.capabilities.some((c) => ["transmit", "image_send", "digital_voice"].includes(c)) && (
                   <Transmit snap={snap} settings={txSettings} change={setTxSettings} run={run}
                     theirs={theirs} theirSnr={snrOf(theirs)} setTheirs={setTheirs} setUpAudio={() => openSettings("audio")} />
                 )}
-                {source && active?.manifest.capabilities.includes("transmit") && <Operating snap={snap} audioHz={txSettings.audioHz} />}
+                {source && active?.manifest.view !== "net" && active?.manifest.capabilities.includes("transmit") && <Operating snap={snap} audioHz={txSettings.audioHz} />}
               </div>
               <div className="logside">
                 <ContactForm snap={snap} replayUtc={replayUtc} dialHz={dial} draft={contact} setDraft={setContact}

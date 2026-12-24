@@ -9,6 +9,7 @@ pub mod frequency;
 pub mod geo;
 pub mod macros;
 pub mod module;
+pub mod net;
 pub mod operating;
 pub mod protocol;
 pub mod records;

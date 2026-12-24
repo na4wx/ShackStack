@@ -1,3 +1,4 @@
+import NetPanel from "./NetPanel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { NewContact } from "../../../packages/contracts/generated/NewContact";
 import type { OutputEvent } from "../../../packages/contracts/generated/OutputEvent";
@@ -156,7 +157,8 @@ function Decodes({ practice, events, toneHz, onSelect, onAnswer, onQueue, onPick
   );
 }
 
-export function ModulePanel({ practice, snap, events, onSelect, onAnswer, onQueue, onCall, onPick, worked }: {
+export function ModulePanel({ practice, snap, events, onSelect, onAnswer, onQueue, onCall, onPick, worked, radioReady }: {
+  radioReady: boolean;
   practice: boolean;
   snap: Snapshot;
   events: OutputEvent[];
@@ -179,7 +181,9 @@ export function ModulePanel({ practice, snap, events, onSelect, onAnswer, onQueu
   if (!module) return <section className="panel empty">No module running. Receive and spectrum continue.</section>;
   return (
     <section className="panel" aria-label={module.manifest.name}>
-      {module.manifest.view === "decodes" ? (
+      {module.manifest.view === "net" ? (
+        <NetPanel snap={snap} ready={radioReady} />
+      ) : module.manifest.view === "decodes" ? (
         <Decodes practice={practice} events={events} toneHz={snap.analysis_hz} onSelect={onSelect} onAnswer={onAnswer}
           onQueue={onQueue} onPick={onPick} worked={worked} myCall={snap.profile.callsign} />
       ) : module.manifest.view === "picture" ? (

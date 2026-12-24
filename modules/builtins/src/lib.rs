@@ -17,6 +17,7 @@ pub fn providers() -> Vec<Box<dyn ModeProvider>> {
         Box::new(shackstack_mode_packet::Packet300Provider),
         Box::new(shackstack_mode_packet::Packet9600Provider),
         Box::new(shackstack_mode_ardop::ArdopProvider),
+        Box::new(shackstack_mode_net::NetProvider),
         Box::new(VoiceProvider(Emission::Usb)),
         Box::new(VoiceProvider(Emission::Lsb)),
         Box::new(VoiceProvider(Emission::Am)),
