@@ -1,5 +1,38 @@
 # Running the station service
 
+## Install or update with one script (Linux)
+On the computer at the radio, as your normal user:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/na4wx/ShackStack/main/install.sh -o install.sh
+```
+
+```bash
+bash install.sh
+```
+
+It asks whether other computers may connect and whether the radio may transmit (the default is receive only), installs
+what is missing, builds the service in `~/ShackStack`, starts it at boot, checks that it answers and prints an access
+token. It uses apt, dnf or pacman, and needs systemd and a 64-bit system.
+
+**To update**, run `~/ShackStack/install.sh` again while the radio is not transmitting. It keeps your settings, tokens,
+logbook and transmit choice. The logbook and settings are copied to `.shackstack-data/backups` first (the last three are
+kept), and if the new version does not start, the previous one is put back. It stops without changing anything if the
+checkout has changes of its own.
+
+| Option | Does |
+|---|---|
+| `--lan`, `--local` | Let your network connect, or only this computer |
+| `--interface NAME` | Use this network interface instead of the default route's |
+| `--transmit`, `--no-transmit` | Allow or forbid keying the radio; read "Transmitting from another computer" first |
+| `--token NAME` | Create another administrator token |
+| `--no-update` | Build the checkout as it is |
+| `--yes` | Ask nothing. This also confirms that the radio is not transmitting |
+| `--uninstall` | Remove the service; the checkout, logbook and tokens stay |
+
+After every restart, connect the radio and choose its audio again.
+
+## By hand
 ```bash
 corepack pnpm --filter @shackstack/desktop build
 ```
@@ -84,16 +117,14 @@ virtual headset and microphone can never be chosen as the radio or as a receive 
   yet from a remote window (docs/BLOCKERS.md B24).
 
 ## Starting at boot (Linux)
-A system unit running as the operator's account, with the `audio` and `dialout` groups, that starts
-`shackstack-stationd --listen <address>:14747 --web apps/desktop/dist`. The service does not remember the radio or
-audio choice: after a restart, connect them again from the window.
-
-Ready-made files are in `deploy/systemd/`: the unit `shackstack-stationd.service` and a launcher
-`shackstack-stationd-run`, which finds the wired address and passes the flags in the unit's
-`SHACKSTACK_STATIOND_ARGS` variable to the service. Copy both (edit `YOUR_USER`, the interface name in the
-launcher, and `SHACKSTACK_DIR` if the checkout is not in your home folder), then
+`install.sh` sets this up. To do it by hand, use the unit `shackstack-stationd.service` and the launcher
+`shackstack-stationd-run` in `deploy/systemd/`. The launcher finds the network address at each start and passes the
+flags in `SHACKSTACK_STATIOND_ARGS` to the service; the settings it reads are listed at its top. Put the launcher in
+`/usr/local/bin` and the unit in `/etc/systemd/system`, change `YOUR_USER`, then run
 `sudo systemctl daemon-reload && sudo systemctl enable --now shackstack-stationd`. The unit as shipped has
 `Environment=SHACKSTACK_STATIOND_ARGS=--allow-radio-transmit`; delete that line for a receive-only station.
+
+The service does not remember the radio or audio choice: after a restart, connect them again from the window.
 
 ## Rules
 - Roles: viewer (look, listen, STOP TX), operator (receive, log, listen to the headset, transmit with the lease), administrator (everything, including voice and arming the radio when the service allows it).

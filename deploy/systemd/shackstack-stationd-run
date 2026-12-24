@@ -1,14 +1,27 @@
 #!/bin/bash
-# Starts the ShackStack station service on this machine's wired address, port 14747.
-# The address is looked up each start because the router hands it out by DHCP.
-# Extra flags come from SHACKSTACK_STATIOND_ARGS, set in the systemd unit (for example --allow-radio-transmit).
+# Starts the ShackStack station service, port 14747. install.sh puts this in /usr/local/bin.
+# Settings come from the systemd unit:
+#   SHACKSTACK_LISTEN         lan (default): this machine's network address; local: this machine only
+#   SHACKSTACK_IFACE          network interface to use; empty follows the default route
+#   SHACKSTACK_DIR            the ShackStack checkout, ~/ShackStack if unset
+#   SHACKSTACK_STATIOND_ARGS  extra flags, for example --allow-radio-transmit
+# The address is looked up at each start because the router may hand out a new one.
 set -eu
-IFACE=enp1s0
-for _ in $(seq 1 60); do
-  IP=$(ip -4 -o addr show dev "$IFACE" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)
-  [ -n "$IP" ] && break
-  sleep 1
-done
-[ -n "${IP:-}" ] || { echo "no IPv4 address on $IFACE after 60 s" >&2; exit 1; }
+PORT=14747
+IP=127.0.0.1
+if [ "${SHACKSTACK_LISTEN:-lan}" != local ]; then
+  IP=
+  for _ in $(seq 1 60); do
+    IFACE=${SHACKSTACK_IFACE:-$(ip -4 route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)}
+    if [ -n "$IFACE" ]; then
+      IP=$(ip -4 -o addr show dev "$IFACE" scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)
+    fi
+    [ -n "$IP" ] && break
+    sleep 1
+  done
+  [ -n "$IP" ] || { echo "no IPv4 address on ${IFACE:-any interface} after 60 s" >&2; exit 1; }
+fi
 cd "${SHACKSTACK_DIR:-$HOME/ShackStack}"
-exec target/release/shackstack-stationd --listen "$IP:14747" --web apps/desktop/dist ${SHACKSTACK_STATIOND_ARGS:-}
+# Unquoted on purpose: the variable holds separate flags.
+# shellcheck disable=SC2086
+exec target/release/shackstack-stationd --listen "$IP:$PORT" --web apps/desktop/dist ${SHACKSTACK_STATIOND_ARGS:-}
