@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import { send, spectrum } from "./api";
 import { useControl } from "./controls";
@@ -15,6 +16,10 @@ const PALETTES: Record<string, [string, string, string]> = {
 };
 
 interface Props {
+  /** Where the controls go: a row this screen already has. */
+  bar: HTMLElement | null;
+  /** No waterfall: a mode with nothing to pick off one. */
+  traceOnly: boolean;
   sampleRate: number;
   /** The highest audio frequency the mode has a use for. */
   widthHz: number | undefined;
@@ -37,7 +42,7 @@ function rgb(name: string): [number, number, number] {
   return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
 }
 
-export default function Spectrum({ sampleRate, widthHz, selectedHz, onSelect, onTune, busy, theme, lowPower }: Props) {
+export default function Spectrum({ bar, traceOnly, sampleRate, widthHz, selectedHz, onSelect, onTune, busy, theme, lowPower }: Props) {
   /** Never remembered: a click moves the radio only after being asked to in this session. */
   const [clickTunes, setClickTunes] = useState(false);
   const tuning = clickTunes && !!onTune;
@@ -218,43 +223,31 @@ export default function Spectrum({ sampleRate, widthHz, selectedHz, onSelect, on
   const clamp = (hz: number) => Math.round(Math.min(nyquist - 1, Math.max(50, hz)));
 
   return (
-    <section className="spectrum" aria-label="Spectrum and waterfall">
-      <div className="spectrum-bar">
-        <span className="label">Audio passband · dBFS</span>
-        <span className="mono cursor" aria-live="off">
-          {cursor === null ? "cursor —" : `cursor ${Math.round(cursor)} Hz`}
-        </span>
-        <label>
-          Tone Hz{" "}
-          <input
-            type="number"
-            min={50}
-            max={nyquist - 1}
-            step={10}
-            value={Math.round(selectedHz)}
-            onChange={(e) => e.target.value && onSelect(clamp(+e.target.value))}
-          />
-        </label>
-        {onTune && (
-          <label>Click <select value={clickTunes ? "radio" : "tone"} onChange={(e) => setClickTunes(e.target.value === "radio")}>
-            <option value="tone">moves the decoder tone</option>
-            <option value="radio">tunes the radio</option>
-          </select></label>
-        )}
-        {tuning && busy && <span className="warn">Not while transmitting</span>}
-        <label>
-          <input type="checkbox" checked={peakHold} onChange={(e) => {
-            data.current.peak = null;
-            setPeakHold(e.target.checked);
-          }} /> Peak hold
-        </label>
-        <button aria-expanded={options} onClick={() => setOptions(!options)}>Display…</button>
-        <button onClick={() => setZoom((z) => z / 2)} disabled={span >= nyquist} aria-label="Zoom out">−</button>
-        <span className="mono" title="Width shown">{+(span / 1000).toFixed(1)} kHz</span>
-        <button onClick={() => setZoom((z) => Math.min(8, z * 2))} disabled={zoom >= 8} aria-label="Zoom in">+</button>
-      </div>
+    <section className="spectrum" aria-label={traceOnly ? "Spectrum · audio passband, dBFS" : "Spectrum and waterfall · audio passband, dBFS"}>
+      {bar && createPortal(
+        <>
+          {onTune && (
+            <label title="What clicking the spectrum does">Click <select value={clickTunes ? "radio" : "tone"} onChange={(e) => setClickTunes(e.target.value === "radio")}>
+              <option value="tone">sets tone</option>
+              <option value="radio">tunes radio</option>
+            </select></label>
+          )}
+          {tuning && busy && <span className="warn">Not while transmitting</span>}
+          <button aria-expanded={options} onClick={() => setOptions(!options)}>Display…</button>
+          <button onClick={() => setZoom((z) => z / 2)} disabled={span >= nyquist} aria-label="Zoom out">−</button>
+          <span className="mono" title="Width shown">{+(span / 1000).toFixed(1)} kHz</span>
+          <button onClick={() => setZoom((z) => Math.min(8, z * 2))} disabled={zoom >= 8} aria-label="Zoom in">+</button>
+        </>,
+        bar,
+      )}
       {options && (
         <div className="spectrum-bar">
+          <label>Tone Hz <input type="number" min={50} max={nyquist - 1} step={10} value={Math.round(selectedHz)}
+            onChange={(e) => e.target.value && onSelect(clamp(+e.target.value))} /></label>
+          <label><input type="checkbox" checked={peakHold} onChange={(e) => {
+            data.current.peak = null;
+            setPeakHold(e.target.checked);
+          }} /> Peak hold</label>
           <label>Floor dB <input type="number" min={-160} max={ceil - 10} step={5} value={floor}
             onChange={(e) => e.target.value && setFloor(Math.min(ceil - 10, +e.target.value))} /></label>
           <label>Top dB <input type="number" min={floor + 10} max={20} step={5} value={ceil}
@@ -293,7 +286,8 @@ export default function Spectrum({ sampleRate, widthHz, selectedHz, onSelect, on
         }}
       >
         <canvas ref={trace} className="trace" />
-        {!lowPower && <canvas ref={fall} className="waterfall" />}
+        {!lowPower && !traceOnly && <canvas ref={fall} className="waterfall" />}
+        {cursor !== null && <span className="mono cursor">{Math.round(cursor)} Hz</span>}
       </div>
     </section>
   );

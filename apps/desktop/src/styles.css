@@ -94,17 +94,19 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .repeater { position: absolute; top: calc(100% + 4px); right: 12px; z-index: 15; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; padding: 12px; box-shadow: 0 12px 32px #0009; }
 
 /* Source and playback */
-.transport { display: flex; gap: 10px; align-items: center; padding: 6px 12px; flex: none; white-space: nowrap; }
+.transport { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding: 6px 12px; flex: none; white-space: nowrap; }
+.spectrum-slot { display: flex; gap: 8px; align-items: center; }
+.transport > button:last-child { margin-left: auto; }
+.transport .saved { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
 .transport input[type="range"] { flex: 1; min-width: 60px; }
 .saved { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .spectrum-wrap { flex: none; min-height: 110px; display: flex; }
 .spectrum { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--panel); }
 .spectrum-bar { display: flex; gap: 10px; align-items: center; padding: 3px 12px; white-space: nowrap; }
-.spectrum-bar .label { margin: 0 auto 0 0; }
 .spectrum-bar input[type="number"] { width: 90px; }
 .spectrum-bar input[type="number"], .spectrum-bar button { min-height: 26px; padding-top: 1px; padding-bottom: 1px; }
-.cursor { min-width: 14ch; }
-.plots { flex: 1; min-height: 0; display: flex; flex-direction: column; cursor: crosshair; }
+.cursor { position: absolute; top: 2px; right: 8px; font-size: 11px; pointer-events: none; }
+.plots { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; cursor: crosshair; }
 canvas { width: 100%; display: block; min-height: 0; }
 .trace { flex: 2 1 0; } .waterfall { flex: 3 1 0; border-top: 1px solid var(--edge); }
 .divider { height: 5px; flex: none; cursor: row-resize; background: var(--edge); touch-action: none; }
@@ -248,7 +250,7 @@ td button { min-height: 28px; margin-right: 4px; }
   .topbar { gap: 4px; height: 42px; padding: 0 6px; }
   .brand { font-size: 0; }
   nav button { padding: 3px 7px; }
-  .source-name, .transport .utc, .transport .rate, .spectrum-bar .label, .tuning .label { display: none; }
+  .source-name, .transport .utc, .transport .rate, .tuning .label { display: none; }
   .topbar button { padding: 3px 7px; min-height: 30px; }
   button.full .text { display: none; }
   .source { min-width: auto; }
@@ -274,7 +276,7 @@ td button { min-height: 28px; margin-right: 4px; }
 /* Small screens: give the room to what is received and what is being sent. */
 @media (max-height: 540px) {
   .spectrum-wrap { min-height: 56px; flex-basis: 16% !important; }
-  .spectrum-bar, .activity .notes { display: none; }
+  .spectrum-bar, .spectrum-slot, .activity .notes { display: none; }
   .transport { padding: 2px 8px; }
   .tabs button { min-height: 24px; padding: 0; }
   .activity > .panel { padding: 4px 8px; min-height: 70px; }
@@ -324,6 +326,7 @@ td button { min-height: 28px; margin-right: 4px; }
 
 /* Recording, receivers, QSL cards and attachments. */
 .recorder { padding: 4px 12px; border-bottom: 1px solid var(--edge); }
+.transport .recorder { order: 1; flex-basis: 100%; white-space: normal; padding-inline: 0; border: 0; }
 .recorder > .row { margin: 6px 0; }
 .receivers { border: 0; padding: 0; margin: 4px 0; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
 .receivers legend { font-size: 12px; color: var(--muted); float: left; margin-right: 8px; }
@@ -602,3 +605,5 @@ button.quiet { border-style: dashed; color: var(--muted); }
 }
 [data-theme="night"] .mic-level { --lit: #dd4a40; --dim: #240808; --hot: #ff8a80; background: #050000; color: #cc5a50; }
 .mic-level.bad [role="status"] { color: var(--hot); font-weight: 700; }
+/* Voice modes: a trace to show something is being heard, and the room goes to what is read. */
+main .spectrum-wrap.thin { min-height: 48px; flex-basis: 48px !important; }

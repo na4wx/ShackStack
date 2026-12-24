@@ -18,6 +18,7 @@ export default function Recorder() {
   const [format, setFormat] = useState("ci16");
   const [minutes, setMinutes] = useState("5");
   const [label, setLabel] = useState("");
+  const [open, setOpen] = useState(false);
 
   const refresh = () =>
     send({ type: "recorder_status" })
@@ -39,14 +40,19 @@ export default function Recorder() {
   if (buffer_s === null && !iq_formats.length && !iq_files.length && !can_bookmark) return null;
   const rate = iq_formats.find((f) => f.id === format)?.bytes_per_second ?? 0;
   const seconds = Math.round((+minutes || 0) * 60);
+  // Opens by itself while something is running that needs stopping.
+  const shown = open || replaying_buffer || !!iq;
 
   return (
-    <details className="recorder" open={replaying_buffer || !!iq || undefined}>
-      <summary>
-        Recording, bookmarks and time machine
+    <>
+      <button className="recorder-toggle" aria-expanded={shown} title="Recording, bookmarks and time machine"
+        onClick={() => setOpen(!shown)}>
+        Record…
         {iq && <strong className="live"> ● IQ {iq.seconds.toFixed(0)} s, {size(iq.bytes)}</strong>}
         {replaying_buffer && <strong className="replay"> ⟲ replaying the buffer</strong>}
-      </summary>
+      </button>
+      {shown && (
+    <div className="recorder" role="group" aria-label="Recording, bookmarks and time machine">
       <p role="status" className="warn">{problem}</p>
 
       {buffer_s !== null && (
@@ -117,6 +123,8 @@ export default function Recorder() {
           ))}
         </>
       )}
-    </details>
+    </div>
+      )}
+    </>
   );
 }

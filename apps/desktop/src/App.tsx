@@ -131,6 +131,7 @@ export default function App() {
   const [contact, setContact] = useDraft("logbook.entry");
   const [tab, setTab] = useState<"activity" | "contact">("activity");
   const [collapsed, setCollapsed] = useState(false);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   // Text modes need their room for reading, so the spectrum starts shorter there
   // and each kind of mode remembers its own split.
   const [heights, setHeights] = useState(() => ({
@@ -230,6 +231,8 @@ export default function App() {
   // Voice has a transcript to read, so it splits like the text modes.
   const split = active?.manifest.view === "transcript" || active?.manifest.capabilities.includes("voice_clips") ? "text" : "wide";
   const height = heights[split];
+  // There is nothing to pick off a voice signal, so voice modes keep only a thin trace.
+  const thin = !!active?.manifest.capabilities.includes("voice_clips");
   const setHeight = (next: number | ((h: number) => number)) =>
     setHeights((all) => ({ ...all, [split]: typeof next === "function" ? next(all[split]) : next }));
   const manualHz = Math.round(Number(txSettings.dialMhz) * 1e6) || 0;
@@ -349,13 +352,13 @@ export default function App() {
             <div className="transport">
               {source.live ? (
                 <>
-                  <strong className="live">● LIVE RX</strong>
+                  <strong className="live" title={`${source.sample_rate / 1000} kHz audio`}>● LIVE RX</strong>
                   <button onClick={() => void send({ type: "save_recording", seconds: 60 })
                     .then((r) => r.type === "saved" && setSaved(r.data.path))
                     .catch((e) => setSaved(message(e)))}>
                     <Icon name="save" />Save last 60 s
                   </button>
-                  <span className="saved muted">{saved}</span>
+                  {saved && <span className="saved muted" title={saved}>{saved}</span>}
                 </>
               ) : (
                 <>
@@ -364,12 +367,18 @@ export default function App() {
                   </button>
                   <input type="range" aria-label="Timeline" min={0} max={source.duration_s} step={0.1} value={snap.position_s}
                     onChange={(e) => void run({ type: "seek", seconds: +e.target.value })} />
+                  <span className="mono">{`${time(snap.position_s)} / ${time(source.duration_s)}`}</span>
+                  <span className="mono utc">{replayUtc ? `${replayUtc.slice(0, 19).replace("T", " ")}Z` : "UTC unknown"}</span>
+                  <span className="mono rate">{source.sample_rate / 1000} kHz</span>
                 </>
               )}
-              <span className="mono">{source.live ? time(snap.position_s) : `${time(snap.position_s)} / ${time(source.duration_s)}`}</span>
-              <span className="mono utc">{replayUtc ? `${replayUtc.slice(0, 19).replace("T", " ")}Z` : "UTC unknown"}</span>
-              <span className="mono rate">{source.sample_rate / 1000} kHz</span>
-              <button onClick={() => setCollapsed(!collapsed)}><Icon name="eye" />{collapsed ? "Show spectrum" : "Hide spectrum"}</button>
+              <Recorder />
+              {/* The spectrum puts its own controls here, so there is one row and not three. */}
+              <div className="spectrum-slot" ref={setSlot} />
+              <button className="scope-toggle" aria-pressed={!collapsed} title={collapsed ? "Show spectrum" : "Hide spectrum"}
+                aria-label={collapsed ? "Show spectrum" : "Hide spectrum"} onClick={() => setCollapsed(!collapsed)}>
+                <Icon name="eye" />
+              </button>
               <button onClick={() => {
                 setSaved("");
                 void run({ type: "close_source" });
@@ -378,30 +387,7 @@ export default function App() {
             )}
             <AntennaPicker />
             <SdrPanel />
-            <Recorder />
-            {source && !collapsed && (
-              <>
-                <div className="spectrum-wrap" style={{ flexBasis: `${height}%` }}>
-                  <Spectrum theme={theme} lowPower={lowPower} sampleRate={source.sample_rate} selectedHz={snap.analysis_hz}
-                    widthHz={active?.manifest.scope_hz}
-                    busy={snap.tx.state === "scheduled" || snap.tx.state === "transmitting"}
-                    onTune={source.live && snap.rig?.connected
-                      ? (hz) => void run({ type: "tune_audio", hz, generation: snap.generation }) : null}
-                    onSelect={(hz) => void run({ type: "select_audio_frequency", hz, generation: snap.generation })} />
-                </div>
-                <div className="divider" role="separator" aria-orientation="horizontal" aria-label="Resize spectrum" tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === "ArrowUp") setHeight((h) => Math.max(16, h - 4));
-                    if (e.key === "ArrowDown") setHeight((h) => Math.min(65, h + 4));
-                  }}
-                  onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
-                  onPointerMove={(e) => {
-                    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-                    const box = e.currentTarget.parentElement!.getBoundingClientRect();
-                    setHeight(Math.min(65, Math.max(16, ((e.clientY - box.top - 40) / box.height) * 100)));
-                  }} />
-              </>
-            )}
+            {!source && <Recorder />}
             <div className={`workspace show-${tab}`}>
               <div className="tabs" role="tablist">
                 {(["activity", "contact"] as const).map((t) => (
@@ -411,6 +397,31 @@ export default function App() {
                 ))}
               </div>
               <div className="activity">
+              {source && !collapsed && (
+                <>
+                  <div className={thin ? "spectrum-wrap thin" : "spectrum-wrap"} style={thin ? undefined : { flexBasis: `${height}%` }}>
+                    <Spectrum bar={slot} traceOnly={thin} theme={theme} lowPower={lowPower} sampleRate={source.sample_rate} selectedHz={snap.analysis_hz}
+                      widthHz={active?.manifest.scope_hz}
+                      busy={snap.tx.state === "scheduled" || snap.tx.state === "transmitting"}
+                      onTune={source.live && snap.rig?.connected
+                        ? (hz) => void run({ type: "tune_audio", hz, generation: snap.generation }) : null}
+                      onSelect={(hz) => void run({ type: "select_audio_frequency", hz, generation: snap.generation })} />
+                  </div>
+                  {!thin && (
+                    <div className="divider" role="separator" aria-orientation="horizontal" aria-label="Resize spectrum" tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "ArrowUp") setHeight((h) => Math.max(16, h - 4));
+                        if (e.key === "ArrowDown") setHeight((h) => Math.min(65, h + 4));
+                      }}
+                      onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+                      onPointerMove={(e) => {
+                        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                        const box = e.currentTarget.parentElement!.getBoundingClientRect();
+                        setHeight(Math.min(65, Math.max(16, ((e.clientY - box.top) / box.height) * 100)));
+                      }} />
+                  )}
+                </>
+              )}
                 {!source ? (
                   <Welcome snap={snap} run={run} setUp={openSettings} practice={startPractice} />
                 ) : <ModulePanel practice={practice} snap={snap} events={events} onCall={setTheirs} onPick={pick} worked={worked}
