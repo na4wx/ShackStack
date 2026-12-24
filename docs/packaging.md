@@ -9,7 +9,7 @@ Output is in `target/release/bundle/`. Builds are **unsigned**; no keys are in t
 ## Where each system is built
 - **Windows:** GitHub Actions (`.github/workflows/ci.yml`), on every push.
 - **macOS:** the operator's Mac.
-- **Linux:** the operator's Linux machine. For a release, the newest GLIBC symbol needed by
+- **Linux:** the operator's Linux machine, or an x86-64 container on the Mac. For a release, the newest GLIBC symbol needed by
   `shackstack-desktop` must be 2.35 or older (`objdump -T`), so it runs on Debian 12 and Ubuntu 22.04; build in
   an `ubuntu:22.04` container on a newer system.
 
@@ -19,10 +19,10 @@ affect them. To release, push the version tag, add the macOS and Linux files to 
 
 | Platform | Artifact | State | Signing |
 |---|---|---|---|
-| macOS arm64 | .app, .dmg | .app release build tried locally | Developer ID certificate, then set `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` for Tauri to sign and notarise |
+| macOS arm64 | .app, .dmg | released, unsigned | Developer ID certificate, then set `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` for Tauri to sign and notarise |
 | macOS Intel | .app, .dmg | not built | as above (`--target x86_64-apple-darwin`) |
-| Windows x64 | .msi / .exe | not built | Authenticode certificate, `bundle.windows.certificateThumbprint` |
-| Linux x86-64 | .deb, .AppImage, .rpm | not built | detached signature |
+| Windows x64 | .msi / .exe | released, unsigned; never opened by a person | Authenticode certificate, `bundle.windows.certificateThumbprint` |
+| Linux x86-64 | .deb, .AppImage, .rpm, .tar.gz | released, unsigned | detached signature |
 | Linux ARM64 | | not assessed | |
 
 - macOS asks for microphone access the first time an audio input is opened (`src-tauri/Info.plist`).

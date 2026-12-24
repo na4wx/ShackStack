@@ -1,107 +1,218 @@
-# ShackStack
+<h1 align="center">ShackStack</h1>
 
-**An amateur radio station in one app: decode, transmit, tune the radio and keep the log.**
+<p align="center"><b>Your whole amateur radio station in one app.</b><br>
+Decode, transmit, tune the radio, chat, map and log, on macOS, Linux and Windows.</p>
 
-[![CI](https://github.com/na4wx/ShackStack/actions/workflows/ci.yml/badge.svg)](https://github.com/na4wx/ShackStack/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/na4wx/ShackStack?include_prereleases)](https://github.com/na4wx/ShackStack/releases)
-[![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+<p align="center">
+<a href="https://github.com/na4wx/ShackStack/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/na4wx/ShackStack?label=download&color=2ea44f"></a>
+<a href="https://github.com/na4wx/ShackStack/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/na4wx/ShackStack/actions/workflows/ci.yml/badge.svg"></a>
+<a href="LICENSE"><img alt="License: GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue"></a>
+</p>
+
+<p align="center">
+<a href="#features">Features</a> · <a href="#install">Install</a> · <a href="#get-started">Get started</a> ·
+<a href="#what-has-been-tested">What has been tested</a> · <a href="#remote-station">Remote station</a> ·
+<a href="#build-from-source">Build</a> · <a href="#roadmap">Roadmap</a> · <a href="#documentation">Documentation</a>
+</p>
+
+![FT8 decodes with country and distance, the calling queue, the log and the radio panel](docs/screenshots/readme-ft8.png)
 
 > [!WARNING]
-> **Early build.** Transmit has had very little use on a real radio. Do the
-> [first test](docs/bench-checklist.md) into a dummy load at low power.
+> **Early release.** Receiving FT8 and FT4 works on the air. Transmitting has had very little use on a real
+> radio, and most other modes have only read their own test signals. Do the
+> [first transmit test](docs/bench-checklist.md) into a dummy load at low power.
 
-![FT8 decodes with country and distance, the calling queue and the log](docs/screenshots/readme-ft8.png)
+## Why ShackStack
 
-## Contents
+- **One window for everything.** Over 200 operating modes, radio control and the logbook work together: choose a
+  mode and the radio tunes to it, click a station and the log fills in.
+- **Leave the radio where it is.** Run the station on a small computer beside the radio, and operate it from the
+  desktop app or a browser somewhere else.
+- **No other radio software needed.** Radio control and every decoder are built in.
+- **No accounts, no surprises.** It goes online only for things you ask for.
+- **Free and open source**, GPL-3.0-or-later.
 
-[Overview](#overview) · [Screenshots](#screenshots) · [Status](#status) · [Install](#install) ·
-[Build from source](#build-from-source) · [Remote station](#remote-station) · [Roadmap](#roadmap) ·
-[Troubleshooting](#troubleshooting) · [Documentation](#documentation)
+No radio yet? Practice recordings are included, with a separate practice log.
 
-## Overview
+## Features
 
-ShackStack takes audio from your radio's sound card, a recording or an SDR, and puts the whole station on one
-screen. It runs as a desktop app on macOS, Linux and Windows, or as a headless service you use from a browser or
-from another computer.
+Everything in this section is built. How far each part has been proven is in
+[What has been tested](#what-has-been-tested).
 
-- **Over 200 operating modes** ([list](docs/MODES.md)): FT8, FT4 and the other WSJT-X modes, JS8, PSK, RTTY, CW,
-  the fldigi modes, SSTV, weather fax, packet and APRS, ARDOP, FreeDV and M17.
-- **Operating aids:** a calling queue, repeated CQ and beacons, standard messages, macros, voice memories and
-  contest logging.
-- **Radio control:** a radio-style panel with a large frequency display and band and mode keys, over CAT. Choosing
-  an operating mode also sets the radio mode and tunes to where that mode is used. On
-  current Yaesu radios, also S meter, power meter, ALC, SWR and a power setting.
-- **Logbook:** country and distance lookup, confirmations, QSL cards and uploads to online logs.
-- **More:** maps, satellite passes, DX cluster, reception reports, Winlink, SDR and IQ receive, and on-device voice
-  to text.
+### Operating modes
 
-No radio? The app includes practice recordings, which it logs separately from your real contacts.
+| Family | Modes |
+|---|---|
+| Weak signal | FT8, FT4, WSPR, JT4, JT65, JT9, Q65, FST4, FST4W, MSK144 |
+| Messaging | JS8 with an inbox, store-and-forward and automatic replies; [ADRL](#adrl-chat-and-files-over-the-air) |
+| Keyboard | CW, RTTY, PSK, QPSK, 8PSK, MFSK, Olivia, Contestia, DominoEX, THOR, MT63, Throb, IFKP, FSQ, SCAMP |
+| Pictures and fax | SSTV, weather fax, Hellschreiber |
+| Packet | APRS and AX.25 at 300, 1200 and 9600 baud; ARDOP |
+| Voice | USB, LSB, AM, FM; FreeDV and M17 digital voice |
+| Tools | Signal inspector, mode identifier, NAVTEX, WWV time ticks, frequency measurement |
+
+The [full list](docs/MODES.md) has every variant and what is receive only.
+
+### Making contacts
+
+- **Calling queue:** collect stations from the decode list and work them in order, by hand or automatically.
+- **Automatic sequencing** for FT8, FT4 and other timed modes, with country and distance beside each decode.
+- **Repeated CQ and beacons**, standard messages, and macros you can edit.
+- **Voice:** hold to talk, a microphone level bar, and voice memories to transmit.
+- **CW:** use the computer keyboard as a hand key, or type and send at the speed you set.
+- **Contests:** serial numbers, exchanges and Cabrillo export for 20 contests.
+- **Alerts** when your callsign, or one you watch for, is decoded.
+
+### Radio control
+
+- A panel laid out like a radio: large frequency display, band and mode keys, and a tuning step.
+- **Choosing an operating mode sets the radio** to the right mode and usual frequency.
+- S meter, power out, ALC, SWR and a power setting on current Yaesu radios.
+- Saved channels and repeaters, with offset, CTCSS and DCS.
+- PTT by CAT, RTS, DTR or VOX, or with a [USB footswitch](tools/ptt-footswitch/README.md) you can build.
+- Rotator, amplifier and antenna switch control.
+
+| Make | Radios |
+|---|---|
+| Yaesu | FT-991A, FT-710, FTDX10, FTDX101, FT-817, FT-818, FT-857, FT-897 |
+| Icom | IC-7300, IC-705, IC-7100, IC-7610, IC-9700 |
+| Kenwood | TS-480, TS-590, TS-890, TS-2000 |
+| Elecraft | K3, KX3, K4 |
+
+Only the FT-991A has been tried for real. Other radios work for receiving through any sound card or USB audio.
+
+### ADRL: chat and files over the air
+
+![An ADRL net: group messages, a picture sent to one station, and the list of stations](docs/screenshots/readme-adrl.png)
+
+ADRL (Adaptive Digital Radio Line) is ShackStack's own mode: a group chat for up to 16 stations that also carries
+bulletins, pictures and files.
+
+- **No setup:** the first station on a frequency becomes the host. If it disappears, another takes over.
+- **Adjusts itself:** eight speeds from about 660 to 4,600 bit/s, chosen from what the other station can hear.
+- **Reaches further:** members pass messages on for stations that cannot hear each other.
+- **Considerate:** it waits while the frequency is in use, and checks your US license class and band before sending.
+- **Listen only** follows a net without ever transmitting.
+- **Open:** the [whole protocol is published](docs/adrl-spec.md), and anyone may build it. Nothing is encrypted.
+
+> [!NOTE]
+> ADRL has been tested in simulation only and has never been on the air. Its rules cover the US only.
+
+### Logbook
+
+- Country, distance and bearing filled in from the callsign and grid.
+- ADIF import and export, backups, edit history and award progress.
+- POTA and SOTA activations.
+- Confirmations from LoTW, eQSL and QRZ; uploads to eQSL, QRZ and Club Log.
+- QSL cards to print or save.
+
+### Maps, spots and mail
+
+- World map with day and night, grid squares and your contacts.
+- Satellite passes over your station.
+- DX cluster with click to tune, reception reports, and solar conditions.
+- APRS messages, and Winlink mail over the internet or ARDOP.
+- MQTT and Home Assistant status, and position from GPS.
+
+### Listening and recording
+
+- Live waterfall fitted to each mode's audio.
+- **Time machine:** go back over audio you just heard and decode it again.
+- Record audio or IQ, bookmark moments, and replay anything through any decoder.
+- Receive from an SDR through `rtl_tcp`.
+- **Voice to text** on your own computer, after downloading a speech model.
+- Optional assistant that searches your manuals using your own [Ollama](https://ollama.com).
+
+### Built for the shack
+
+- Six themes, including sunlight-readable **Field** and red **Night**.
+- Fits small 800×480 screens, with a low-power setting for small computers.
+- **STOP TX** is always on screen, backed by a time-out timer, band-edge checks and antenna checks.
+- [Plugins](sdk/README.md) run in a sandbox (early).
 
 ## Screenshots
 
-| Start screen | Keyboard modes, daylight theme |
+| Start screen | CW, daylight theme |
 |---|---|
 | [![Start screen with three setup steps](docs/screenshots/readme-start.png)](docs/screenshots/readme-start.png) | [![CW decoding with macro buttons](docs/screenshots/readme-cw-daylight.png)](docs/screenshots/readme-cw-daylight.png) |
 
-These are taken from practice recordings with the test callsign `N0CALL`. The radio and its meter readings in
-the pictures are simulated.
+The pictures use practice recordings, a simulated radio and the test callsign `N0CALL`. The ADRL net shown is made up.
 
-## Status
+## Install
+
+Download the newest version from the **[releases page](https://github.com/na4wx/ShackStack/releases/latest)**.
+
+| System | File |
+|---|---|
+| Mac with Apple silicon | `.dmg` |
+| Windows, 64-bit | `.msi` or `-setup.exe` |
+| Debian 12, Ubuntu 22.04 or newer | `.deb` |
+| Fedora, openSUSE | `.rpm` |
+| Arch | `.tar.gz` with `PKGBUILD` |
+| Other Linux, 64-bit Intel or AMD | `.AppImage` |
+
+The installers are **unsigned**, so your system will warn you the first time. On a Mac, try to open the app once, then
+allow it under **System Settings > Privacy & Security**. On Linux, add yourself to the `dialout` and `audio` groups
+to use the radio.
+
+## Get started
+
+1. **Enter your callsign and grid** on the start screen.
+2. **Connect the radio** by choosing its model and port, then choose its sound card.
+3. **Pick a mode.** The radio tunes to it, and decodes appear.
+
+To look around without a radio, click one of the practice recordings instead. The
+[walkthrough](docs/DEMO.md) shows more.
+
+**Before transmitting:** check the clock for FT8 and FT4, and follow the
+[first transmit test](docs/bench-checklist.md). On an FT-991A, FM through USB also needs
+[two menu settings](docs/remote.md#ft-991a-no-audio-on-transmit-in-fm).
+
+## What has been tested
+
+Checks on a real radio used one Yaesu FT-991A, mostly on Linux Mint 22 with the headless service.
+[Blockers](docs/BLOCKERS.md) has the details.
 
 | Mark | Meaning |
 |:-:|---|
 | ✅ | Checked on a real radio |
-| 🧪 | Built, tested only with recordings, simulations or its own signals. Try it before you rely on it |
-| 🚧 | Not built yet |
+| 🧪 | Tested only with recordings, simulations or its own signals. Try it before you rely on it |
 
-The radio checks were made with a Yaesu FT-991A on Linux Mint 22, mostly through the headless service
-([details](docs/BLOCKERS.md)).
-
-### Receive and radio control
-
-| Feature | Status | Notes |
+| Area | | Notes |
 |---|:-:|---|
-| Audio from the radio's USB sound card | ✅ | 30 minutes with no lost samples; resumes after the cable is replugged |
+| FT8 and FT4 decoding | ✅ | About 69% as many messages as WSJT-X in one FT8 comparison |
+| Radio's USB sound card | ✅ | 30 minutes with no lost samples; resumes after the cable is replugged |
 | CAT frequency and mode | ✅ | Read and set |
-| Tuning to a mode's usual frequency when you choose it | 🧪 | |
-| FT8 and FT4 decoding off air | ✅ | About 69% as many messages as WSJT-X in one FT8 comparison |
-| Other digital modes off air | 🧪 | |
-| S meter, power out, ALC, SWR and power setting | 🧪 | Current Yaesu only; S units and watts are approximate, ALC and SWR have no units |
-| Other makes of radio | 🧪 | Icom, Kenwood, Elecraft, FT-817/818/857/897 |
-
-### Transmit
-
-| Feature | Status | Notes |
-|---|:-:|---|
-| Sending FT8 | ✅ | One short test only: a CQ sent twice at low power. Reception elsewhere was not checked |
-| Push to talk, typed and timed modes, voice memories | 🧪 | PTT by CAT, RTS, DTR or VOX |
-| STOP TX and time-out timer | 🧪 | |
-| FT8/FT4 auto sequencing and calling queue | 🧪 | |
-| Repeated CQ and beacons | 🧪 | |
-| [ADRL](docs/adrl.md): group chat, files and pictures with other stations | 🧪 | Our own [published protocol](docs/adrl-spec.md). Simulated only; never transmitted. US rules |
-
-### Station and network
-
-| Feature | Status |
-|---|:-:|
-| Logbook, contest logging, confirmations, QSL cards, uploads | 🧪 |
-| DX cluster, reception reports, Winlink | 🧪 |
-| Maps, satellite passes, SDR receive, antenna and amplifier control | 🧪 |
-| Web interface, and the desktop app as a remote screen | 🧪 |
-
-### Platforms
+| Sending FT8 | ✅ | One short low-power test. Nobody is known to have decoded it |
+| Talking in FM from another computer | ✅ | SSB and AM voice are not confirmed |
+| All other modes, receiving and sending | 🧪 | |
+| Calling queue, automatic sequencing, beacons | 🧪 | |
+| Mode choice tuning the radio | 🧪 | |
+| Meters and power setting | 🧪 | S meter seen working. Scales are approximate; ALC and SWR have no units, so there is no high-SWR warning |
+| STOP TX and time-out timer | 🧪 | Do the [bench checklist](docs/bench-checklist.md) first |
+| Other makes of radio | 🧪 | |
+| ADRL | 🧪 | Simulated only |
+| Logbook uploads, confirmations, cluster, Winlink | 🧪 | Local stand-ins only, no real accounts |
+| Satellites, SDR, rotator, amplifier, voice to text | 🧪 | |
 
 | Platform | State |
 |---|---|
 | Linux | Used with a real radio, mostly as the headless service |
-| macOS (Apple Silicon) | Built and used locally; no radio checks recorded |
-| Windows | Built and tested in CI only |
+| macOS, Apple silicon | Used as the remote screen for a real station |
+| Windows | Built and tested automatically; never opened by a person |
 
-## Install
+## Remote station
 
-Download an installer from the [releases page](https://github.com/na4wx/ShackStack/releases). Installers are
-**unsigned**, so your system will warn you, and they can be behind the `main` branch. For the newest features,
-build from source.
+Run the headless service on the computer at the radio, then connect from the desktop app or a browser on another one.
+You hear the station on your own speakers and talk through your own microphone. The service is not in the installers
+yet, so [build it from source](docs/remote.md).
+
+- Transmit is **off** unless the service is started with `--allow-radio-transmit`.
+- Without access tokens the service accepts only connections from its own computer.
+- There is no built-in encryption, so use SSH or a VPN across networks you don't trust.
+- Run the same version on both computers.
+
+Read [remote use](docs/remote.md) before setting it up.
 
 ## Build from source
 
@@ -128,21 +239,9 @@ To run the headless service with the browser interface instead:
 corepack pnpm run dev:web
 ```
 
-## Remote station
-
-Run the service on the computer at the radio, then connect from a browser or the desktop app on another one. You
-hear the station's audio on your own speakers.
-
-- Transmit is **off** unless the service is started with `--allow-radio-transmit`.
-- Without access tokens the service accepts only connections from its own computer.
-- There is no built-in encryption, so use SSH or a VPN across networks you don't trust.
-- Run the same version on both computers.
-
-Read [remote use](docs/remote.md) before setting it up.
-
 ## Roadmap
 
-Everything here is 🚧 not built.
+None of this is built yet.
 
 | Area | Planned |
 |---|---|
@@ -172,6 +271,12 @@ and the audio also ran slow until the cable was moved to a port directly on the 
 | [First transmit test](docs/bench-checklist.md) | [Progress](docs/PROGRESS.md) and [blockers](docs/BLOCKERS.md) |
 | [Remote use and API](docs/remote.md) | [Plugin SDK](sdk/README.md) and [packaging](docs/packaging.md) |
 | [USB PTT footswitch](tools/ptt-footswitch/README.md) | [Dependencies and licensing](docs/dependencies.md) |
+
+## Contributing
+
+Bug reports and on-air results are very welcome, above all from radios other than the FT-991A: please
+[open an issue](https://github.com/na4wx/ShackStack/issues) with your radio, system and version. For code, run
+`corepack pnpm run check` before sending a pull request.
 
 ## Credits and license
 
