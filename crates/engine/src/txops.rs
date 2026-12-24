@@ -18,9 +18,10 @@ pub(crate) struct Running {
     pub logged: bool,
 }
 
-/// Start of the next transmission in a slot of the requested parity.
-fn next_slot(now: f64, slot_s: f64, offset_s: f64, parity: u8) -> f64 {
-    let mut index = ((now - offset_s) / slot_s).ceil() as i64;
+/// Start of the transmission in the slot of the requested parity that is running, if it began no more than
+/// `late_s` ago, or else in the next one.
+fn next_slot(now: f64, slot_s: f64, offset_s: f64, parity: u8, late_s: f64) -> f64 {
+    let mut index = ((now - offset_s - late_s) / slot_s).ceil() as i64;
     if index.rem_euclid(2) != i64::from(parity % 2) {
         index += 1;
     }
@@ -169,8 +170,6 @@ impl Station {
         }
         let c = self.conditions();
         let slotted = prepared.slot_s.is_some();
-        let start_at =
-            prepared.slot_s.map_or(c.now, |slot| next_slot(c.now, slot, prepared.start_offset_s, parity));
         let (low, high) = prepared
             .occupied_hz
             .unwrap_or((audio_hz - prepared.bandwidth_hz / 2.0, audio_hz + prepared.bandwidth_hz));
@@ -178,8 +177,12 @@ impl Station {
         let id = self.active.as_ref().map(|a| a.id.clone()).unwrap_or_default();
         let inverted = prepared.occupied_hz.is_none() && self.registry.radio_mode(&id) == Some("data-lsb");
         let (low, high) = if inverted { (-high, -low) } else { (low, high) };
-        let limit_s =
-            self.registry.get_mut(&id).and_then(|e| e.provider.max_transmit_s()).unwrap_or(MAX_TX_S);
+        let provider = self.registry.get_mut(&id).map(|e| &e.provider);
+        let limit_s = provider.and_then(|p| p.max_transmit_s()).unwrap_or(MAX_TX_S);
+        let late_s = provider.filter(|_| slotted).map_or(0.0, |p| p.late_start_s());
+        let start_at = prepared
+            .slot_s
+            .map_or(c.now, |slot| next_slot(c.now, slot, prepared.start_offset_s, parity, late_s));
         let job = Job {
             limit_s,
             memory: self.registry.has_capability(&id, "voice_clips"),
@@ -190,6 +193,7 @@ impl Station {
             audio_low_hz: low,
             audio_high_hz: high,
             slotted,
+            late_s,
         };
         self.tx.schedule(job, &c)
     }
@@ -253,8 +257,9 @@ impl Station {
     /// answer in it replaces the queued repeat.
     fn hear_before_keying(&mut self) {
         let now = self.utc();
-        let due = self.tx.scheduled_start().is_some_and(|start| now >= start - DECODE_MARGIN_S);
-        if due && self.exchange.is_some() {
+        let start = self.tx.scheduled_start().filter(|start| now >= start - DECODE_MARGIN_S);
+        // One the operator began after the slot did has nothing to wait for: it must start at once.
+        if start.zip(self.exchange.as_ref()).is_some_and(|(start, running)| running.started_at <= start) {
             self.guarded(|session| session.settle());
             self.drain_outputs();
         }
@@ -366,10 +371,15 @@ mod tests {
     #[test]
     fn slot_parity_and_offset() {
         // 120.0 is slot 8 (even) of a 15 s cycle.
-        assert_eq!(next_slot(120.0, 15.0, 0.5, 0), 120.5);
-        assert_eq!(next_slot(120.6, 15.0, 0.5, 0), 150.5);
-        assert_eq!(next_slot(120.0, 15.0, 0.5, 1), 135.5);
-        assert_eq!(next_slot(7.0, 7.5, 0.5, 1), 8.0);
+        assert_eq!(next_slot(120.0, 15.0, 0.5, 0, 0.0), 120.5);
+        assert_eq!(next_slot(120.6, 15.0, 0.5, 0, 0.0), 150.5);
+        assert_eq!(next_slot(120.0, 15.0, 0.5, 1, 0.0), 135.5);
+        assert_eq!(next_slot(7.0, 7.5, 0.5, 1, 0.0), 8.0);
+        // Joined late while enough is left, but never in the other station's slot.
+        assert_eq!(next_slot(123.0, 15.0, 0.5, 0, 5.0), 120.5);
+        assert_eq!(next_slot(125.6, 15.0, 0.5, 0, 5.0), 150.5);
+        assert_eq!(next_slot(123.0, 15.0, 0.5, 1, 5.0), 135.5);
+        assert_eq!(next_slot(120.1, 15.0, 0.5, 0, 5.0), 120.5);
     }
 
     /// Claims to radiate; keys and plays nothing.

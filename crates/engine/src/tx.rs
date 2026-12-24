@@ -10,8 +10,12 @@
 
 use shackstack_domain::protocol::{StationError, TxState, TxStatus};
 
-/// A start later than this is dropped, never sent late.
+/// A start later than this is dropped, unless the job may start late ([`Job::late_s`]).
 const LATE_S: f64 = 0.5;
+/// A start later than this leaves out what should already have been sent, to stay in time with the slot.
+const CUT_S: f64 = 0.1;
+/// Fade-in where the start was left out, so that it does not click.
+const FADE_S: f64 = 0.005;
 /// The time-out timer: no ordinary transmission or over lasts longer.
 pub const MAX_TX_S: f64 = 180.0;
 /// Ceiling for fixed-length protocols that need longer than [`MAX_TX_S`]
@@ -81,6 +85,8 @@ pub struct Job {
     pub audio_low_hz: f64,
     pub audio_high_hz: f64,
     pub slotted: bool,
+    /// How much of its start may be left out, in seconds, when it is sent after `start_at`.
+    pub late_s: f64,
     /// Longest this job may be; [`MAX_TX_S`] except for fixed-length protocols.
     pub limit_s: f64,
     /// A voice memory the operator pressed, which may be sent while a
@@ -91,6 +97,25 @@ pub struct Job {
 impl Job {
     fn duration(&self) -> f64 {
         self.samples.len() as f64 / f64::from(self.sample_rate.max(1))
+    }
+
+    /// The last moment this may still be started.
+    fn latest_start(&self) -> f64 {
+        self.start_at + self.late_s.max(LATE_S)
+    }
+
+    /// Leaves out what should already have been sent by `now`.
+    fn join_late(&mut self, now: f64) {
+        let late = now - self.start_at;
+        if self.late_s <= 0.0 || late <= CUT_S {
+            return;
+        }
+        let rate = f64::from(self.sample_rate);
+        self.samples.drain(..((late * rate) as usize).min(self.samples.len()));
+        let fade = (FADE_S * rate).max(1.0);
+        for (i, sample) in self.samples.iter_mut().take(fade as usize).enumerate() {
+            *sample *= i as f32 / fade as f32;
+        }
     }
 }
 
@@ -285,7 +310,7 @@ impl Coordinator {
             _ => return Err(refuse("tx_not_armed", "Transmit is not armed.")),
         }
         self.check(&job, c)?;
-        if job.start_at < c.now - LATE_S {
+        if c.now > job.latest_start() {
             return Err(refuse("tx_late", "That start time has passed."));
         }
         self.detail = format!("Scheduled: {}", job.message);
@@ -308,6 +333,7 @@ impl Coordinator {
             audio_low_hz: low_hz,
             audio_high_hz: high_hz,
             slotted: false,
+            late_s: 0.0,
             limit_s: MAX_TX_S,
             memory: false,
         };
@@ -407,12 +433,12 @@ impl Coordinator {
     }
 
     fn start_if_due(&mut self, c: &Conditions) {
-        let Some(job) = self.job.take() else { return };
+        let Some(mut job) = self.job.take() else { return };
         if c.now < job.start_at {
             self.job = Some(job);
             return;
         }
-        if c.now > job.start_at + LATE_S {
+        if c.now > job.latest_start() {
             self.state = TxState::Armed;
             self.detail = "Missed the slot; nothing was sent.".into();
             return;
@@ -422,6 +448,7 @@ impl Coordinator {
             return;
         }
         let Some(sink) = self.sink.as_mut() else { return };
+        job.join_late(c.now);
         if let Err(e) = sink.key().and_then(|()| sink.play(&job.samples, job.sample_rate)) {
             self.halt(&format!("Transmit failed: {e}."));
             return;

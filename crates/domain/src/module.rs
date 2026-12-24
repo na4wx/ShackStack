@@ -293,6 +293,11 @@ pub trait ModeProvider: Send + Sync {
     fn max_transmit_s(&self) -> Option<f64> {
         None
     }
+    /// How much of the start of a slotted transmission may be missing, in seconds, with a fair chance that
+    /// it is still decoded. A message sent after its slot began goes out at once without that part.
+    fn late_start_s(&self) -> f64 {
+        0.0
+    }
     /// Modules with the `image_send` capability turn a picture into audio,
     /// scaling it to the size the mode sends.
     fn prepare_image(&self, _picture: &Picture) -> Result<Prepared, ModuleError> {

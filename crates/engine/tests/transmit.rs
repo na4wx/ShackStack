@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 struct Calls {
     key: u32,
     unkey: u32,
+    /// Samples in the last thing played.
+    played: usize,
 }
 
 struct Fake(Arc<Mutex<Calls>>, bool);
@@ -26,7 +28,8 @@ impl TxSink for Fake {
         self.0.lock().unwrap().key += 1;
         Ok(())
     }
-    fn play(&mut self, _: &[f32], _: u32) -> Result<(), String> {
+    fn play(&mut self, samples: &[f32], _: u32) -> Result<(), String> {
+        self.0.lock().unwrap().played = samples.len();
         Ok(())
     }
     fn unkey(&mut self) -> Result<(), String> {
@@ -64,6 +67,7 @@ fn job(start_at: f64) -> Job {
         audio_low_hz: 1000.0,
         audio_high_hz: 1050.0,
         slotted: true,
+        late_s: 0.0,
     }
 }
 
@@ -146,6 +150,33 @@ fn sends_once_on_time_and_never_late() {
     tx.tick(&at(1006.0));
     assert_eq!(calls.lock().unwrap().key, 1, "a late frame must not be sent");
     assert_eq!(tx.state(), TxState::Armed);
+}
+
+#[test]
+fn a_job_that_may_start_late_is_joined_in_step_or_dropped() {
+    let slotted = |start_at| Job { late_s: 5.0, samples: vec![0.1; 12 * 12_000], ..job(start_at) };
+    let (mut tx, calls) = armed(true);
+    // Four seconds into its slot: what is left goes out at once and ends when the whole would have.
+    tx.schedule(slotted(996.0), &good()).unwrap();
+    tx.tick(&good());
+    assert_eq!(tx.state(), TxState::Transmitting);
+    assert_eq!(calls.lock().unwrap().played, 8 * 12_000);
+    for t in [1004.0, 1007.9] {
+        tx.tick(&at(t));
+        assert_eq!(tx.state(), TxState::Transmitting);
+    }
+    tx.tick(&at(1008.1));
+    assert_eq!(tx.state(), TxState::Armed);
+    // On time, nothing is left out.
+    tx.schedule(slotted(1010.0), &at(1009.0)).unwrap();
+    tx.tick(&at(1010.05));
+    assert_eq!(calls.lock().unwrap().played, 12 * 12_000);
+    tx.tick(&at(1014.0));
+    tx.tick(&at(1018.0));
+    tx.tick(&at(1022.1));
+    // Too little left to be decoded.
+    assert_eq!(tx.schedule(slotted(1017.0), &at(1022.2)).unwrap_err().code, "tx_late");
+    assert_eq!(calls.lock().unwrap().key, 2);
 }
 
 #[test]
@@ -406,4 +437,65 @@ fn a_repeater_shift_counts_against_the_band_edge() {
     let inside = Conditions { tx_shift_hz: 100_000, ..at(1000.0) };
     c.schedule(job(1001.0), &inside).unwrap();
     assert_eq!(calls.lock().unwrap().key, 0);
+}
+
+/// Hears a CQ in an odd slot, then answers it `late` seconds after the next slot begins. Returns whether
+/// it was sending on the next tick, when it is due, and the station with its folder.
+fn answer_a_cq(name: &str, late: f64) -> (bool, f64, Station, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("shackstack-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let registry = Registry::new(shackstack_builtins::providers()).unwrap();
+    let mut s = Station::new(registry, dir.clone(), dir.join("none")).unwrap();
+    let time = Arc::new(Mutex::new(1_799_999_985.0));
+    let clock = time.clone();
+    s.set_clock(Box::new(move || *clock.lock().unwrap()));
+    let feed = Arc::new(Mutex::new(Vec::new()));
+    s.set_audio(Box::new(Feed(feed.clone())));
+    let profile =
+        Profile { name: "T".into(), callsign: "N0AAA".into(), grid: "AA00".into(), ..Profile::default() };
+    s.handle(Command::SaveProfile { profile }).unwrap();
+    s.handle(Command::SelectModule { id: "shackstack.mode.ft8".into() }).unwrap();
+    s.handle(Command::StartLive { device_id: "sim".into() }).unwrap();
+    s.handle(Command::ArmTestTransmit { dial_hz: 14_074_000, minutes: 10 }).unwrap();
+    let mut audio = partner_audio("CQ N1BBB BB11");
+    audio.resize(((15.0 + late) * 12_000.0) as usize, 0.0);
+    for chunk in audio.chunks(1200) {
+        *time.lock().unwrap() += chunk.len() as f64 / 12_000.0;
+        feed.lock().unwrap().extend_from_slice(chunk);
+        s.tick(0.1);
+    }
+    s.settle();
+    let generation = s.snapshot(0).generation;
+    s.handle(Command::WorkCaller { call: "N1BBB".into(), audio_hz: 1200.0, generation }).unwrap();
+    s.tick(0.0);
+    let tx = s.snapshot(0).tx;
+    (tx.state == TxState::Transmitting, tx.starts_at.unwrap() - 1_800_000_000.0, s, dir)
+}
+
+#[test]
+fn answering_during_our_own_slot_sends_at_once_and_can_be_decoded() {
+    let late = 3.0;
+    let (sending, _, mut s, dir) = answer_a_cq("answer-now", late);
+    assert!(sending, "{:?}", s.snapshot(0).tx);
+    let file = std::fs::read_dir(dir.join("tx-test")).unwrap().next().unwrap().unwrap().path();
+    let audio = shackstack_dsp::load_wav(&file).unwrap();
+    // As the other station hears it: starting late, but in step with the slot.
+    let mut slot = vec![0.0; 180_000];
+    let at = (late * 12_000.0) as usize;
+    slot[at..at + audio.samples.len()].copy_from_slice(&audio.samples);
+    let heard =
+        shackstack_mode_ft8::decode(&slot, 12_000, false, &mut shackstack_mode_ft8::Calls::new()).unwrap();
+    assert_eq!(heard[0].message, "N1BBB N0AAA AA00");
+    assert!((heard[0].time_s - 0.66).abs() < 0.1, "{}", heard[0].time_s);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn answering_too_late_in_our_slot_or_in_theirs_waits_for_our_next_one() {
+    for (name, late) in [("answer-late", 8.0), ("answer-theirs", 17.0)] {
+        let (sending, starts, _, dir) = answer_a_cq(name, late);
+        assert!(!sending, "{name}");
+        assert!((starts - 30.5).abs() < 0.01, "{name}: {starts}");
+        std::fs::remove_dir_all(dir).ok();
+    }
 }

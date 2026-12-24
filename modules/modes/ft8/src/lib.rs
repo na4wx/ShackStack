@@ -76,6 +76,15 @@ impl ModeProvider for FtxProvider {
         Sequence::new(call, grid, partner).map(|s| Box::new(s) as Box<dyn Exchange>)
     }
 
+    /// Measured with ft8_lib on noise from -12 to +10 dB: nearly all decode with 3 s (FT8) or 1.25 s
+    /// (FT4) missing, some up to this, none beyond it.
+    fn late_start_s(&self) -> f64 {
+        match self.0 {
+            Protocol::Ft8 => 5.0,
+            Protocol::Ft4 => 2.0,
+        }
+    }
+
     fn manifest(&self) -> ModuleManifest {
         let (id, name, description) = match self.0 {
             Protocol::Ft8 => ("shackstack.mode.ft8", "FT8", "15 s slots, 200-3000 Hz."),
