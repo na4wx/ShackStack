@@ -165,7 +165,16 @@ fn an_aprs_message_is_acknowledged_only_when_asked() {
     for chunk in audio.chunks(1200) {
         sim.step(chunk);
     }
+    // The decoder runs on its own thread, which a busy computer can hold up.
+    for _ in 0..500 {
+        if !sim.messages().is_empty() {
+            break;
+        }
+        sim.idle();
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let inbox = sim.messages();
+    assert_eq!(inbox.len(), 1, "{inbox:?}");
     assert_eq!(inbox[0].number.as_deref(), Some("42"), "{inbox:?}");
 
     let ask = |sim: &mut Sim| {
