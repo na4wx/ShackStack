@@ -86,14 +86,64 @@ Only the FT-991A has been tried for real. Other radios work for receiving throug
 ![An ADRL net: group messages, a picture sent to one station, and the list of stations](docs/screenshots/readme-adrl.png)
 
 ADRL (Adaptive Digital Radio Line) is ShackStack's own mode: a group chat for up to 16 stations that also carries
-bulletins, pictures and files.
+bulletins, pictures and files. It needs no internet and no extra hardware, only a radio connected for data:
+sideband on HF, FM on VHF and UHF, direct or through a repeater.
 
-- **No setup:** the first station on a frequency becomes the host. If it disappears, another takes over.
-- **Adjusts itself:** eight speeds from about 660 to 4,600 bit/s, chosen from what the other station can hear.
-- **Reaches further:** members pass messages on for stations that cannot hear each other.
-- **Considerate:** it waits while the frequency is in use, and checks your US license class and band before sending.
-- **Listen only** follows a net without ever transmitting.
-- **Open:** the [whole protocol is published](docs/adrl-spec.md), and anyone may build it. Nothing is encrypted.
+#### How it works
+
+One station, the **host**, keeps the net in order, much as a net control operator does. The software does that job
+by itself:
+
+```mermaid
+sequenceDiagram
+    participant B as New station
+    participant A as Host
+    participant C as Member
+    B->>A: Is there a net here?
+    A->>B: Heartbeat: who is on the net
+    B->>A: May I join?
+    A->>B: Welcome, you are station 3
+    C->>A: I have a picture to send
+    A->>C: Go ahead, you have 20 seconds
+    C->>B: The picture, in small numbered pieces
+    B->>C: All received, except pieces 4 and 9
+    Note over A,C: The member asks for another turn
+    C->>B: Pieces 4 and 9
+    B->>C: Delivered
+```
+
+1. **Finding the net.** Switch the net on and your station listens, then calls. If a host answers, you join. If
+   nobody does, your station becomes the host, if you allow it.
+2. **Staying together.** About once a minute the host sends a heartbeat of up to 5 seconds that says who is on the
+   net and who would take over.
+3. **Taking turns.** A short text usually goes straight out. For anything longer, your station asks and the host
+   grants a turn of 20 seconds on HF or 30 on FM, so a long file leaves gaps for other people's messages.
+4. **Getting there whole.** Everything is cut into small pieces, each checked on arrival. Only the missing ones are
+   sent again. A message to one station is marked when delivered; one to the group is not, but stations that missed
+   part of it ask for the rest.
+5. **Finding the right speed.** Each station measures how well it hears the others and tells them how fast to send.
+   There are eight speeds, from about 660 to 4,600 bit/s on HF, and audio tones that arrive badly are left out.
+6. **Reaching further.** If two members cannot hear each other, the host passes messages on. A newcomer that cannot
+   hear the host can join through a member that hears both. On a repeater this is off, since everyone hears it.
+7. **Surviving a lost host.** If the heartbeats stop, for example in a power cut, the next station in line checks
+   that the host is really gone and takes over after about three minutes. Everyone else stays on the net.
+
+#### What to expect
+
+| | |
+|---|---|
+| **Speed** | About 1,200 to 3,000 bit/s on a typical HF path; a 4 KB picture took 9 to 18 seconds. Both are from simulation |
+| **Size limit** | 32 KB for each message or file. Pictures are shrunk to fit, to 16 KB at most |
+| **Privacy** | None. Nothing is encrypted, and a message to one station can be read by anyone listening |
+| **Before sending** | It waits while the frequency is in use, and checks your US license class, the band and the signal's width |
+| **Airtime** | It transmits for at most half of any five minutes |
+| **Listen only** | Follows a net without ever transmitting |
+
+To use it, choose **ADRL** in the mode list, pick your license class and switch the net on. If the app is connected
+to a remote station, that station's service needs version 0.3.0 or later.
+
+The [design notes](docs/adrl.md) give the reasons and the US rules it follows. The
+[full specification](docs/adrl-spec.md) describes everything sent on the air, so anyone can build their own.
 
 > [!NOTE]
 > ADRL has been tested in simulation only and has never been on the air. Its rules cover the US only.
@@ -204,19 +254,10 @@ Checks on a real radio used one Yaesu FT-991A, mostly on Linux Mint 22 with the 
 ## Remote station
 
 Run the headless service on the computer at the radio, then connect from the desktop app or a browser on another one.
-You hear the station on your own speakers and talk through your own microphone.
+You hear the station on your own speakers and talk through your own microphone. The service is not in the installers
+yet, so [build it from source](docs/remote.md).
 
-On a Linux computer, one script installs the service, and running it again updates it:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/na4wx/ShackStack/main/install.sh -o install.sh
-```
-
-```bash
-bash install.sh
-```
-
-- Transmit is **off** unless you allow it when installing.
+- Transmit is **off** unless the service is started with `--allow-radio-transmit`.
 - Without access tokens the service accepts only connections from its own computer.
 - There is no built-in encryption, so use SSH or a VPN across networks you don't trust.
 - Run the same version on both computers.
