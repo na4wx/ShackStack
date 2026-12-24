@@ -4,7 +4,7 @@ use shackstack_domain::net::*;
 use shackstack_mode_adrl::NetStation;
 
 fn settings(license: &str) -> NetSettings {
-    NetSettings { license: license.into(), host: true, relay: true, repeater: false }
+    NetSettings { license: license.into(), host: true, relay: true, repeater: false, listen: false }
 }
 
 fn on(dial_hz: u64) -> RadioFacts {
@@ -96,9 +96,34 @@ fn halt_is_final_and_switching_off_says_goodbye_once() {
 #[test]
 fn on_a_repeater_each_transmission_starts_with_silence() {
     let mut station = NetStation::new("N0CALL").unwrap();
-    let facts = RadioFacts { dial_hz: Some(146_940_000), usable: true, fm: true, lower_sideband: false };
+    let facts =
+        RadioFacts { dial_hz: Some(146_940_000), usable: true, fm: true, lower_sideband: false, meter: None };
     station.radio(0.0, facts);
     station.switch_on(0.0, NetSettings { repeater: true, ..settings("technician") }).unwrap();
     let burst = (1..100).find_map(|s| station.poll(f64::from(s))).expect("calls");
     assert!(burst.samples[..6000].iter().all(|&v| v == 0.0));
+}
+
+/// A message whose end never comes is shown as incomplete, not as still arriving.
+#[test]
+fn a_listener_gives_up_on_a_message_that_stops() {
+    use shackstack_mode_adrl::modem::{modulate, Burst, Mask};
+    use shackstack_mode_adrl::wire::{Body, Frame, ALL};
+    let mut station = NetStation::new("N0CALL").unwrap();
+    station.radio(0.0, on(7_101_000));
+    station.switch_on(0.0, NetSettings { listen: true, ..NetSettings::default() }).unwrap();
+    let body = Body::Data { author: "N1CALL".into(), to: String::new(), number: 3, total: 4, left: 3 };
+    let frame =
+        Frame { net: 9, repeater: false, source: 2, dest: ALL, call: "N1CALL".into(), origin: None, body };
+    let block = [&[0, 0][..], &[7; 128]].concat();
+    let burst = Burst { control: frame.encode(), level: 2, mask: Mask::narrow(), blocks: vec![block] };
+    let mut audio = modulate(&burst);
+    audio.resize(audio.len() + 12_000, 0.0);
+    station.feed(5.0, &audio, 12_000);
+    assert_eq!(station.messages()[0].state, "receiving");
+    for s in 6..400 {
+        station.feed(f64::from(s), &[0.0; 1200], 12_000);
+        assert!(station.poll(f64::from(s)).is_none());
+    }
+    assert_eq!(station.messages()[0].state, "incomplete");
 }

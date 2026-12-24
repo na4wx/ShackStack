@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { Command } from "../../../packages/contracts/generated/Command";
 import type { OutputEvent } from "../../../packages/contracts/generated/OutputEvent";
 import type { Snapshot } from "../../../packages/contracts/generated/Snapshot";
@@ -19,6 +19,8 @@ import { SdrPanel } from "./SdrBar";
 import Messages from "./Messages";
 import Operating from "./Operating";
 import Recorder from "./Recorder";
+import { NetMembers } from "./NetPanel";
+import { summary, useNetMessages } from "./net";
 import { ContactForm, ModulePanel, readDraft, useDraft, usualDial } from "./panels";
 import StationPanel, { useContacts } from "./StationPanel";
 import SavedFrequencies from "./SavedFrequencies";
@@ -31,6 +33,9 @@ import TuneBar from "./TuneBar";
 import Transmit, { type TxSettings } from "./Transmit";
 
 type View = "operate" | "map" | "logbook" | "messages" | "network" | "settings";
+const VIEWS: [View, string][] = [
+  ["operate", "Operate"], ["map", "Map"], ["logbook", "Logbook"], ["messages", "Messages"], ["network", "Online"], ["settings", "Settings"],
+];
 
 /** How long to wait between asking for the station's state, in ms. */
 const REFRESH = { full: 200, lowPower: 500 };
@@ -118,6 +123,11 @@ async function toggleFullscreen() {
   } else {
     await document.documentElement.requestFullscreen();
   }
+}
+
+/** The log form and station details, folded away where something else needs the room. */
+function LogSide({ folded, children }: { folded: boolean; children: ReactNode }) {
+  return folded ? <details className="foldlog"><summary>Log a contact</summary>{children}</details> : <>{children}</>;
 }
 
 const time = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
@@ -210,9 +220,12 @@ export default function App() {
     await run({ type: "select_module", id });
     // A recording has its own frequency, and the radio is left alone while one is open.
     if (!wanted || (source && !source.live)) return;
-    const hz = usualDial(wanted.frequencies, dial);
+    // Above 50 MHz some modes go over FM, on whatever channel the radio is on.
+    const fm = wanted.capabilities.includes("fm_above_50mhz") && dial >= 50e6;
+    const hz = fm ? dial : usualDial(wanted.frequencies, dial);
+    const radioMode = fm ? "data-fm" : wanted.radio_mode;
     if (snap?.rig?.connected) {
-      if (hz || wanted.radio_mode) await run({ type: "tune_radio", dial_hz: hz, mode: wanted.radio_mode || null });
+      if (hz || radioMode) await run({ type: "tune_radio", dial_hz: hz, mode: radioMode || null });
     } else if (hz) {
       setTxSettings((t) => ({ ...t, dialMhz: (hz / 1e6).toFixed(6) }));
     }
@@ -229,8 +242,12 @@ export default function App() {
   const replayUtc = origin === null || !snap ? null : new Date(origin + snap.position_s * 1000).toISOString();
   const active = snap?.modules.find((m) => m.manifest.id === snap.active_module);
   // Voice has a transcript to read, so it splits like the text modes.
-  const split = ["transcript", "net"].includes(active?.manifest.view ?? "") || active?.manifest.capabilities.includes("voice_clips") ? "text" : "wide";
+  const split = active?.manifest.view === "transcript" || active?.manifest.capabilities.includes("voice_clips") ? "text" : "wide";
   const height = heights[split];
+  // A chat takes the main column, with the spectrum small above the list of stations.
+  const chat = active?.manifest.view === "net";
+  const [chatTo, setChatTo] = useState("");
+  const { messages: chatMessages, unread } = useNetMessages(snap?.operating.net ?? null, view === "operate" && chat);
   // There is nothing to pick off a voice signal, so voice modes keep only a thin trace.
   const thin = !!active?.manifest.capabilities.includes("voice_clips");
   const setHeight = (next: number | ((h: number) => number)) =>
@@ -299,6 +316,15 @@ export default function App() {
     }
   });
 
+  const spectrum = source && snap && (
+    <Spectrum bar={slot} traceOnly={thin} theme={theme} lowPower={lowPower} sampleRate={source.sample_rate}
+      selectedHz={chat ? null : snap.analysis_hz} widthHz={active?.manifest.scope_hz}
+      busy={snap.tx.state === "scheduled" || snap.tx.state === "transmitting"}
+      onTune={!chat && source.live && snap.rig?.connected
+        ? (hz) => void run({ type: "tune_audio", hz, generation: snap.generation }) : null}
+      onSelect={(hz) => void run({ type: "select_audio_frequency", hz, generation: snap.generation })} />
+  );
+
   return (
     <div className="app">
       <header className="topbar">
@@ -309,9 +335,10 @@ export default function App() {
           {BRAND}
         </span>
         <nav aria-label="Workspaces">
-          {(["operate", "map", "logbook", "messages", "network", "settings"] as View[]).map((v) => (
+          {VIEWS.map(([v, name]) => (
             <button key={v} aria-current={view === v ? "page" : undefined} onClick={() => setView(v)}>
-              <Icon name={v} />{v[0].toUpperCase() + v.slice(1)}
+              <Icon name={v} />{name}
+              {v === "operate" && unread.length > 0 && <span className="count" title="Unread chat messages">{unread.length}</span>}
             </button>
           ))}
         </nav>
@@ -332,9 +359,9 @@ export default function App() {
       )}
 
       <main>
-        {view === "map" && <MapView startPractice={!source || !source.live} theme={theme} />}
+        {view === "map" && <MapView startPractice={!!source && !source.live} theme={theme} />}
         {view === "messages" && <Messages snap={snap} />}
-        {view === "logbook" && <Logbook startPractice={!source || !source.live} notice={snap?.notice ?? null} />}
+        {view === "logbook" && <Logbook startPractice={!!source && !source.live} notice={snap?.notice ?? null} />}
         {view === "network" && <Network snap={snap} tune={(hz) => {
           if (snap?.rig?.connected) void run({ type: "tune_radio", dial_hz: hz, mode: null });
           else setTxSettings((t) => ({ ...t, dialMhz: (hz / 1e6).toFixed(6) }));
@@ -388,24 +415,19 @@ export default function App() {
             <AntennaPicker />
             <SdrPanel />
             {!source && <Recorder />}
-            <div className={`workspace show-${tab}`}>
+            <div className={`workspace show-${tab}${chat ? " chat" : ""}`}>
               <div className="tabs" role="tablist">
                 {(["activity", "contact"] as const).map((t) => (
                   <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
-                    {t === "activity" ? "Activity" : "Log contact"}
+                    {chat ? (t === "activity" ? "Chat" : "Stations") : t === "activity" ? "Activity" : "Log contact"}
                   </button>
                 ))}
               </div>
               <div className="activity">
-              {source && !collapsed && (
+              {source && !collapsed && !chat && (
                 <>
                   <div className={thin ? "spectrum-wrap thin" : "spectrum-wrap"} style={thin ? undefined : { flexBasis: `${height}%` }}>
-                    <Spectrum bar={slot} traceOnly={thin} theme={theme} lowPower={lowPower} sampleRate={source.sample_rate} selectedHz={snap.analysis_hz}
-                      widthHz={active?.manifest.scope_hz}
-                      busy={snap.tx.state === "scheduled" || snap.tx.state === "transmitting"}
-                      onTune={source.live && snap.rig?.connected
-                        ? (hz) => void run({ type: "tune_audio", hz, generation: snap.generation }) : null}
-                      onSelect={(hz) => void run({ type: "select_audio_frequency", hz, generation: snap.generation })} />
+                    {spectrum}
                   </div>
                   {!thin && (
                     <div className="divider" role="separator" aria-orientation="horizontal" aria-label="Resize spectrum" tabIndex={0}
@@ -424,7 +446,7 @@ export default function App() {
               )}
                 {!source ? (
                   <Welcome snap={snap} run={run} setUp={openSettings} practice={startPractice} />
-                ) : <ModulePanel radioReady={radioReady} practice={practice} snap={snap} events={events} onCall={setTheirs} onPick={pick} worked={worked}
+                ) : <ModulePanel chat={{ messages: chatMessages, to: chatTo, setTo: setChatTo }} radioReady={radioReady} practice={practice} snap={snap} events={events} onCall={setTheirs} onPick={pick} worked={worked}
                   onSelect={(hz) => void run({ type: "select_audio_frequency", hz: Math.round(hz), generation: snap.generation })}
                   onAnswer={exchanges && radioReady ? (call) => {
                     setTheirs(call);
@@ -440,6 +462,9 @@ export default function App() {
                 {source && active?.manifest.view !== "net" && active?.manifest.capabilities.includes("transmit") && <Operating snap={snap} audioHz={txSettings.audioHz} />}
               </div>
               <div className="logside">
+                {chat && source && !collapsed && <div className="spectrum-wrap">{spectrum}</div>}
+                {chat && <NetMembers snap={snap} to={chatTo} setTo={setChatTo} />}
+                <LogSide folded={chat}>
                 <ContactForm snap={snap} replayUtc={replayUtc} dialHz={dial} draft={contact} setDraft={setContact}
                   wantPractice={wantPractice} setWantPractice={setWantPractice} />
                 <StationPanel call={theirs} practice={practice} contacts={contacts} events={events}
@@ -451,6 +476,7 @@ export default function App() {
                         chooseMode({ type: "select_module", id: `shackstack.mode.${mode}` });
                       }} />
                   )} />
+                </LogSide>
               </div>
             </div>
           </>
@@ -462,7 +488,6 @@ export default function App() {
           {!source ? "IDLE" : source.live ? (source.fault ? "✖ INPUT LOST" : "● RX live") : snap?.playing ? "⟲ REPLAY · playing" : "⟲ REPLAY · paused"}
         </strong>
         <span className="source">
-          {source && (source.live ? <strong className="live">● LIVE</strong> : <strong className="replay">⟲ REPLAY</strong>)}
           <span className="source-name" title={source?.name}>{source?.name}</span>
         </span>
         <button className={`chip ${snap?.rig?.connected ? "good" : ""}`} onClick={() => openSettings("radio")}
@@ -491,6 +516,11 @@ export default function App() {
         {source && source.clipped_samples > 0 && <span className="warn">{source.clipped_samples} clipped samples</span>}
         {!!snap?.dropped_outputs && <span>{snap.dropped_outputs} late results discarded</span>}
         {!!snap?.alerts.length && <span className="alert" title={snap.alerts.join("\n")}>🔔 {snap.alerts[snap.alerts.length - 1]}</span>}
+        {unread.length > 0 && (
+          <button className="chip alert unread" title={`${unread.length} unread`} onClick={() => setView("operate")}>
+            <span>{unread[unread.length - 1].from}: {summary(unread[unread.length - 1])}</span>
+          </button>
+        )}
         {error && <span className="warn">⚠ {error}</span>}
         {!online && <span className="warn">⚠ Station service unreachable — state shown may be stale</span>}
         <button className="full" title="Full screen" aria-label="Full screen" onClick={() => void toggleFullscreen()}>

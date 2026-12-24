@@ -7,6 +7,8 @@ export const PREF = {
   mode: "lastMode",
   radioOutput: "radioOutput",
   radioLevel: "radioLevel",
+  /** The last chat message seen. */
+  netRead: "netRead",
   mic: "mic",
   headset: "headset",
   volume: "headsetVolume",
@@ -24,7 +26,7 @@ export const PREF = {
 export const pref = (key: string, fallback = "") => localStorage.getItem(key) ?? fallback;
 export const setPref = (key: string, value: string) => localStorage.setItem(key, value);
 /** The radio's sound card is on the station's computer, so another station has its own choice. */
-export const radioKey = (name: "radioOutput" | "radioLevel") => {
+export const radioKey = (name: "radioOutput" | "radioLevel" | "netRead") => {
   const station = remoteStation();
   return station ? `${PREF[name]}@${station}` : PREF[name];
 };

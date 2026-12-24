@@ -2,7 +2,7 @@
 //! most significant byte first.
 
 /// Version of the message formats.
-pub const VERSION: u8 = 0;
+pub const VERSION: u8 = 1;
 /// Addresses 1 to 16 are members, 0 is not yet joined, 255 is everyone.
 pub const MAX_MEMBERS: usize = 16;
 pub const ALL: u8 = 255;
@@ -126,6 +126,8 @@ pub enum Body {
     Welcome {
         call: String,
         address: u8,
+        /// The fastest level the host should copy from the newcomer.
+        level: u8,
     },
     Full {
         call: String,
@@ -142,6 +144,8 @@ pub enum Body {
         to: String,
         number: u16,
         total: u16,
+        /// Blocks still to come in later transfers.
+        left: u16,
     },
     /// All blocks before `base` have arrived; `have` is a bit for each after.
     Ack {
@@ -151,12 +155,27 @@ pub enum Body {
         base: u16,
         have: Vec<u8>,
         tones: [u8; 8],
+        /// The fastest level the answering station should copy; 0: not said.
+        level: u8,
+    },
+    /// Asks for the missing blocks of a message for everyone. All before
+    /// `base` have arrived; `have` is a bit for each it covers after that. An
+    /// empty one asks for everything from `base`.
+    Need {
+        author: String,
+        number: u16,
+        base: u16,
+        have: Vec<u8>,
+        tones: [u8; 8],
+        level: u8,
     },
     /// `missed`: stations granted a turn from which nothing was heard.
     Report {
         hears: u16,
         missed: u16,
         willing: bool,
+        /// For each station heard, the fastest level it should use to us.
+        levels: Vec<u8>,
     },
     Check,
     Heard {
@@ -178,6 +197,9 @@ pub struct Heartbeat {
     /// Which members' callsigns follow; long lists take several heartbeats.
     pub listed: u16,
     pub calls: Vec<String>,
+    /// Author and number of the latest message for everyone that the host has
+    /// whole, so that a station that missed it can ask.
+    pub latest: Option<(String, u16)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -217,6 +239,7 @@ impl Frame {
             Body::Check => 11,
             Body::Heard { .. } => 12,
             Body::Leave { .. } => 13,
+            Body::Need { .. } => 14,
         };
         w.u8(VERSION << 4 | kind);
         let relayed = if self.origin.is_some() { FLAG_RELAYED } else { 0 };
@@ -237,14 +260,18 @@ impl Frame {
                 w.bytes(&h.succession);
                 w.u16(h.listed);
                 h.calls.iter().for_each(|c| w.call(c));
+                let (author, number) = h.latest.as_ref().map_or(("", 0), |l| (l.0.as_str(), l.1));
+                w.call(author);
+                w.u16(number);
             }
             Body::Net { heard_db, hears_host, can_relay } => {
                 w.u8(*heard_db as u8);
                 w.u8(u8::from(*hears_host) | u8::from(*can_relay) << 1);
             }
-            Body::Welcome { call, address } => {
+            Body::Welcome { call, address, level } => {
                 w.call(call);
                 w.u8(*address);
+                w.u8(*level);
             }
             Body::Full { call } => w.call(call),
             Body::Request { bytes } => w.u32(*bytes),
@@ -252,25 +279,38 @@ impl Frame {
                 w.u8(*holder);
                 w.u8(*seconds);
             }
-            Body::Data { author, to, number, total } => {
+            Body::Data { author, to, number, total, left } => {
                 w.call(author);
                 w.call(to);
                 w.u16(*number);
                 w.u16(*total);
+                w.u16(*left);
             }
-            Body::Ack { author, number, stage, base, have, tones } => {
+            Body::Need { author, number, base, have, tones, level } => {
                 w.call(author);
                 w.u16(*number);
-                w.u8(*stage as u8);
                 w.bytes(tones);
+                w.u8(*level);
                 w.u16(*base);
                 w.u8(have.len() as u8);
                 w.bytes(have);
             }
-            Body::Report { hears, missed, willing } => {
+            Body::Ack { author, number, stage, base, have, tones, level } => {
+                w.call(author);
+                w.u16(*number);
+                w.u8(*stage as u8);
+                w.bytes(tones);
+                w.u8(*level);
+                w.u16(*base);
+                w.u8(have.len() as u8);
+                w.bytes(have);
+            }
+            Body::Report { hears, missed, willing, levels } => {
                 w.u16(*hears);
                 w.u16(*missed);
                 w.u8(u8::from(*willing));
+                // Two to a byte.
+                levels.chunks(2).for_each(|p| w.u8(p[0] << 4 | p.get(1).copied().unwrap_or(0) & 15));
             }
             Body::Check => {}
             Body::Heard { seconds } => w.u8(*seconds),
@@ -303,7 +343,10 @@ impl Frame {
                 let succession = r.bytes(3)?.try_into().ok()?;
                 let listed = r.u16()?;
                 let calls = (0..listed.count_ones()).map(|_| r.call()).collect::<Option<_>>()?;
-                Body::Heartbeat(Heartbeat { members, sponsored, succession, listed, calls })
+                let author = r.call()?;
+                let number = r.u16()?;
+                let latest = callsign(&author).map(|a| (a, number));
+                Body::Heartbeat(Heartbeat { members, sponsored, succession, listed, calls, latest })
             }
             2 => {
                 let heard_db = r.u8()? as i8;
@@ -311,7 +354,7 @@ impl Frame {
                 Body::Net { heard_db, hears_host: bits & 1 != 0, can_relay: bits & 2 != 0 }
             }
             3 => Body::Join { willing: r.u8()? != 0 },
-            4 => Body::Welcome { call: callsign(&r.call()?)?, address: r.u8()? },
+            4 => Body::Welcome { call: callsign(&r.call()?)?, address: r.u8()?, level: r.u8()? },
             5 => Body::Full { call: callsign(&r.call()?)? },
             6 => Body::Request { bytes: r.u32()? },
             7 => Body::Grant { holder: r.u8()?, seconds: r.u8()? },
@@ -321,7 +364,7 @@ impl Frame {
                 if !to.is_empty() {
                     callsign(&to)?;
                 }
-                Body::Data { author, to, number: r.u16()?, total: r.u16()? }
+                Body::Data { author, to, number: r.u16()?, total: r.u16()?, left: r.u16()? }
             }
             9 => {
                 let author = callsign(&r.call()?)?;
@@ -334,14 +377,30 @@ impl Frame {
                     _ => return None,
                 };
                 let tones = r.bytes(8)?.try_into().ok()?;
+                let level = r.u8()?;
                 let base = r.u16()?;
                 let length = usize::from(r.u8()?);
-                Body::Ack { author, number, stage, base, have: r.bytes(length)?.to_vec(), tones }
+                Body::Ack { author, number, stage, base, have: r.bytes(length)?.to_vec(), tones, level }
             }
-            10 => Body::Report { hears: r.u16()?, missed: r.u16()?, willing: r.u8()? != 0 },
+            10 => {
+                let (hears, missed, willing) = (r.u16()?, r.u16()?, r.u8()? != 0);
+                let count = hears.count_ones() as usize;
+                let packed = r.bytes(count.div_ceil(2))?;
+                let levels = packed.iter().flat_map(|b| [b >> 4, b & 15]).take(count).collect();
+                Body::Report { hears, missed, willing, levels }
+            }
             11 => Body::Check,
             12 => Body::Heard { seconds: r.u8()? },
             13 => Body::Leave { successor: r.u8()?, merge: r.u16()? },
+            14 => {
+                let author = callsign(&r.call()?)?;
+                let number = r.u16()?;
+                let tones = r.bytes(8)?.try_into().ok()?;
+                let level = r.u8()?;
+                let base = r.u16()?;
+                let length = usize::from(r.u8()?);
+                Body::Need { author, number, base, have: r.bytes(length)?.to_vec(), tones, level }
+            }
             _ => return None,
         };
         Some(Frame { net, source, dest, repeater: flags & FLAG_REPEATER != 0, call, origin, body })
@@ -362,10 +421,20 @@ mod tests {
                 succession: [3, 0, 0],
                 listed: 0b101,
                 calls: vec!["N0CALL".into(), "VE3/N0CALL-7".into()],
+                latest: Some(("N0CALL".into(), 9)),
             }),
             Body::Net { heard_db: -3, hears_host: true, can_relay: false },
-            Body::Welcome { call: "N0CALL".into(), address: 2 },
-            Body::Data { author: "N0CALL".into(), to: String::new(), number: 7, total: 3 },
+            Body::Welcome { call: "N0CALL".into(), address: 2, level: 3 },
+            Body::Data { author: "N0CALL".into(), to: String::new(), number: 7, total: 3, left: 2 },
+            Body::Report { hears: 0b111, missed: 0, willing: true, levels: vec![8, 1, 3] },
+            Body::Need {
+                author: "N0CALL".into(),
+                number: 7,
+                base: 0,
+                have: vec![5],
+                tones: [1; 8],
+                level: 4,
+            },
             Body::Ack {
                 author: "N0CALL".into(),
                 number: 7,
@@ -373,6 +442,7 @@ mod tests {
                 base: 3,
                 have: vec![0xFF, 1],
                 tones: [9; 8],
+                level: 8,
             },
             Body::Leave { successor: 2, merge: 0xBEEF },
         ];

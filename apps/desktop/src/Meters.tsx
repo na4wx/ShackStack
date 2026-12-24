@@ -80,6 +80,8 @@ export default function Meters({ snap, run }: { snap: Snapshot; run: (command: C
   const watts = sendingNow?.power == null ? null : powerWatts(sendingNow.power);
   const raw = (value: number | null | undefined) => (value == null ? null : value / 255);
   const note = !rig?.connected ? "No radio connected" : !meters ? "This radio or station reports no meters" : "";
+  // Nothing to show, so the room goes to what is received.
+  if (!rig) return null;
   return (
     <div className={sendingNow ? "meters sending" : "meters"} aria-label="Radio meters">
       <Bar label="S" level={db === null ? null : signalPosition(db)} red={0.6} scale={S_SCALE}

@@ -96,8 +96,25 @@ pub fn occupied(dial_hz: u64, fm: bool, lower_sideband: bool, audio_high_hz: f64
     }
 }
 
+/// The widest data emission allowed at a frequency (97.307(f)(3) to (7)). FM
+/// therefore cannot be used for data below 50 MHz.
+fn widest(low_hz: u64) -> u64 {
+    match low_hz {
+        0..50_000_000 => 2_800,
+        50_000_000..222_000_000 => 20_000,
+        _ => 100_000,
+    }
+}
+
 /// Whether this license may send data there.
 pub fn check(license: License, low_hz: u64, high_hz: u64) -> Result<(), String> {
+    if high_hz - low_hz > widest(low_hz) {
+        return Err(format!(
+            "The signal would be {:.1} kHz wide, and data may be at most {:.1} kHz here. Use data USB.",
+            (high_hz - low_hz) as f64 / 1e3,
+            widest(low_hz) as f64 / 1e3
+        ));
+    }
     if segments(license).iter().any(|&(a, b)| low_hz >= a && high_hz <= b) {
         Ok(())
     } else {
@@ -135,6 +152,8 @@ mod tests {
         assert!(ok(License::Technician, 146_520_000, true));
         assert!(!ok(License::Technician, 144_000_000, true), "CW only below 144.1");
         assert!(!ok(License::Extra, 5_357_000, false));
+        assert!(!ok(License::Extra, 28_150_000, true), "FM is too wide for data on 10 m");
+        assert!(ok(License::Extra, 50_620_000, true) && ok(License::Extra, 440_500_000, true));
         assert!(automatic_allowed(7_101_200, 7_103_800));
         assert!(!automatic_allowed(7_070_000, 7_072_800));
         assert!(automatic_allowed(146_500_000, 146_540_000));

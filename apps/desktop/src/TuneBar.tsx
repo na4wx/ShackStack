@@ -68,7 +68,7 @@ export default function TuneBar({ snap, manualHz, setManualHz, chooseMode, conne
   };
   const band = dial ? bandOf(dial) : "";
   const inBand = (b: string) => active?.frequencies.find((hz) => bandOf(hz) === b);
-  const fm = !!rig?.mode?.includes("FM") || !!rig?.mode?.startsWith("PKT") && !!active?.radio_mode.includes("fm");
+  const fm = !!rig?.mode?.includes("FM") || rig?.mode === "PKT" || !!rig?.mode?.startsWith("PKT") && !!active?.radio_mode.includes("fm");
   const offsetMhz = offset === "" ? usualOffset(dial) : Number(offset);
   /** What the connected radio can be given. */
   const can = snap?.repeater ?? null;
@@ -139,7 +139,9 @@ export default function TuneBar({ snap, manualHz, setManualHz, chooseMode, conne
               <button key={b} type="button" className="key" aria-pressed={!!dial && b === band} disabled={locked} title={b}
                 onClick={() => {
                   const usual = inBand(b);
-                  tune(usual ?? BAND_START[b], usual ? active?.radio_mode || null : null);
+                  const start = BAND_START[b];
+                  const overFm = start >= 50e6 && active?.capabilities.includes("fm_above_50mhz");
+                  tune(usual ?? start, usual ? active?.radio_mode || null : overFm ? "data-fm" : null);
                 }}>
                 {b === "70cm" ? b : b.slice(0, -1)}
               </button>

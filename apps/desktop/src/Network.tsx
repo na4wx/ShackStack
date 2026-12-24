@@ -58,7 +58,7 @@ export default function Network({ snap, tune }: { snap: Snapshot | null; tune: (
 
   return (
     <section className="panel page">
-      <h2>Network</h2>
+      <h2>Online</h2>
       <p className="muted">Nothing here contacts anything until you press its button or tick its box.</p>
       <p role="status" className="warn">{status || snap?.notice}</p>
 

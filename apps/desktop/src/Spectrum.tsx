@@ -23,7 +23,8 @@ interface Props {
   sampleRate: number;
   /** The highest audio frequency the mode has a use for. */
   widthHz: number | undefined;
-  selectedHz: number;
+  /** The receive tone; `null` for a mode that has none to choose. */
+  selectedHz: number | null;
   onSelect: (hz: number) => void;
   /** Moves the radio to what is clicked; `null` when there is none to move. */
   onTune: ((hz: number) => void) | null;
@@ -76,7 +77,8 @@ export default function Spectrum({ bar, traceOnly, sampleRate, widthHz, selected
   const fitted = Math.min(nyquist, widthHz || 3500);
   const span = Math.min(nyquist, fitted / zoom);
   // The view starts at 0 Hz, and only follows the selected tone when that would fall outside it.
-  const lo = span >= fitted && selectedHz < span ? 0 : Math.min(Math.max(0, selectedHz - span / 2), nyquist - span);
+  const centre = selectedHz ?? fitted / 2;
+  const lo = span >= fitted && centre < span ? 0 : Math.min(Math.max(0, centre - span / 2), nyquist - span);
   const hi = lo + span;
 
   const trace = useRef<HTMLCanvasElement>(null);
@@ -160,11 +162,15 @@ export default function Spectrum({ bar, traceOnly, sampleRate, widthHz, selected
       g.font = `${11 * scale}px ui-monospace, monospace`;
       g.fillStyle = g.strokeStyle = style.getPropertyValue("--line");
       g.lineWidth = 1;
-      const step = [50, 100, 200, 500, 1000, 2000, 5000].find((s) => (hi - lo) / s <= 10) ?? 10000;
+      const step = [50, 100, 200, 500, 1000, 2000, 5000].find((s) => x(lo + s) >= 62 * scale) ?? 10000;
+      // The frequencies stand in a strip of their own, clear of the trace.
+      const strip = 15 * scale;
+      const plot = Math.max(1, t.height - strip);
+      g.fillRect(0, plot, t.width, 1);
       for (let hz = Math.ceil(lo / step) * step; hz < hi; hz += step) {
-        g.fillRect(x(hz), 0, 1, t.height);
+        g.fillRect(x(hz), 0, 1, plot + 4 * scale);
         g.fillStyle = style.getPropertyValue("--muted");
-        g.fillText(`${hz} Hz`, x(hz) + 4, t.height - 4);
+        g.fillText(`${hz} Hz`, x(hz) + 4, t.height - 4 * scale);
         g.fillStyle = style.getPropertyValue("--line");
       }
       const line = (row: Float32Array, colourName: string) => {
@@ -173,7 +179,7 @@ export default function Spectrum({ bar, traceOnly, sampleRate, widthHz, selected
         g.lineWidth = scale;
         g.beginPath();
         for (let i = Math.floor(lo / binHz); i <= Math.min(row.length - 1, Math.ceil(hi / binHz)); i++) {
-          const y = ((ceil - Math.max(floor, row[i])) / (ceil - floor)) * t.height;
+          const y = ((ceil - Math.max(floor, row[i])) / (ceil - floor)) * plot;
           g.lineTo(x(i * binHz), y);
         }
         g.stroke();
@@ -181,9 +187,14 @@ export default function Spectrum({ bar, traceOnly, sampleRate, widthHz, selected
       if (peakHold && peak) line(peak, "--muted");
       if (latest) line(latest, "--accent");
       // Receive passband marker (decoder tone, not a radio dial).
+      if (selectedHz === null) return;
+      const label = `RX ${Math.round(selectedHz)}`;
+      const at = Math.min(x(selectedHz), t.width - g.measureText(label).width - 8 * scale);
+      g.fillStyle = style.getPropertyValue("--panel-raw");
+      g.fillRect(at, plot + 1, g.measureText(label).width + 8 * scale, strip);
       g.fillStyle = style.getPropertyValue("--warn");
       g.fillRect(x(selectedHz) - scale, 0, 2 * scale, t.height);
-      g.fillText(`RX ${Math.round(selectedHz)}`, x(selectedHz) + 6, 12 * scale);
+      g.fillText(label, at + 4 * scale, t.height - 4 * scale);
     };
 
     const poll = async () => {
@@ -242,8 +253,8 @@ export default function Spectrum({ bar, traceOnly, sampleRate, widthHz, selected
       )}
       {options && (
         <div className="spectrum-bar">
-          <label>Tone Hz <input type="number" min={50} max={nyquist - 1} step={10} value={Math.round(selectedHz)}
-            onChange={(e) => e.target.value && onSelect(clamp(+e.target.value))} /></label>
+          {selectedHz !== null && <label>Tone Hz <input type="number" min={50} max={nyquist - 1} step={10} value={Math.round(selectedHz)}
+            onChange={(e) => e.target.value && onSelect(clamp(+e.target.value))} /></label>}
           <label><input type="checkbox" checked={peakHold} onChange={(e) => {
             data.current.peak = null;
             setPeakHold(e.target.checked);
@@ -266,20 +277,24 @@ export default function Spectrum({ bar, traceOnly, sampleRate, widthHz, selected
       )}
       <div
         className="plots"
-        tabIndex={0}
-        role="slider"
-        aria-label="Signal selection. Left and right arrows move the receive tone."
-        aria-valuemin={50}
-        aria-valuemax={nyquist}
-        aria-valuenow={Math.round(selectedHz)}
+        {...(selectedHz === null ? {} : {
+          tabIndex: 0,
+          role: "slider",
+          "aria-label": "Signal selection. Left and right arrows move the receive tone.",
+          "aria-valuemin": 50,
+          "aria-valuemax": nyquist,
+          "aria-valuenow": Math.round(selectedHz),
+        })}
         onPointerMove={(e) => setCursor(hzAt(e.clientX, e.currentTarget))}
         onPointerLeave={() => setCursor(null)}
         onClick={(e) => {
+          if (selectedHz === null) return;
           const hz = clamp(hzAt(e.clientX, e.currentTarget));
           if (!tuning) onSelect(hz);
           else if (!busy) onTune(hz);
         }}
         onKeyDown={(e) => {
+          if (selectedHz === null) return;
           const step = e.shiftKey ? 100 : 10;
           if (e.key === "ArrowLeft") onSelect(clamp(selectedHz - step));
           if (e.key === "ArrowRight") onSelect(clamp(selectedHz + step));

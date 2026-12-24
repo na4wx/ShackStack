@@ -25,8 +25,10 @@ for, and what triggers it is not known.
 | Item | What is known |
 |---|---|
 | The signal through real radios and real paths | Simulated only: added noise, two-path fading, tuning and clock error ([speeds](adrl.md)). Radio audio filters, ALC, the FM path and how much audio width the FT-991A passes in data mode are unmeasured |
-| The timers and turn-taking with real stations | 22 network scenarios and 20,000 random ones in a simulated channel. Real transmit/receive switching times are guesses |
-| Channel-busy detection | Audio level and preamble only; a weak signal, or FM with an open squelch, may not be noticed |
+| The timers and turn-taking with real stations | 28 network scenarios and 6,000 random ones in a simulated channel. Real transmit/receive switching times are guesses |
+| Channel-busy detection | Looks for anything standing out in the spectrum, for loudness and for the S-meter rising. Tested on made-up tones, teletype, Morse, speech and noise, with the radio's gain imitated. Not tried on a radio; a signal too weak to hear is not noticed, and a birdie or other steady local noise holds transmission back |
+| Group repair, texts without a turn, speed reports | Simulated only |
+| **Listen only** | Not tried on the radio's audio. It cannot transmit, so it can be |
 | US rules | Read from the Cornell LII copy of Part 97; 97.303 footnotes not read. Whether a picture file counts as data or image emission is not settled. Power limits are not checked |
 | Repeaters | The 0.5 s lead and 2 s pause are not tried on one |
 | Chat screen with a live net | Seen with made-up data only; no radio or audio device was opened |

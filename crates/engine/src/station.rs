@@ -395,12 +395,16 @@ impl Station {
             Command::LinkAbort => self.abort_link("aborted."),
             Command::NetStart { settings, generation } => {
                 self.fresh(generation)?;
-                self.ready_radio()?;
+                if !settings.listen {
+                    self.ready_radio()?;
+                }
                 self.start_net(settings)?;
             }
             Command::NetStop => self.stop_net(),
             Command::NetSend { to, content } => self.net_send(to.as_deref(), content)?,
             Command::NetPresent => self.net_present(),
+            Command::ListNetMessages { all } => return Ok(Reply::NetMessages(self.net_messages(all)?)),
+            Command::ClearNetMessages => self.clear_net_messages()?,
             Command::NetFile { id } => return Ok(Reply::NetFile(self.net_file(id)?)),
             Command::ArmTestTransmit { dial_hz, minutes } => self.arm_test(dial_hz, minutes)?,
             Command::TransmitMessage { text, audio_hz, parity, generation } => {
@@ -1181,6 +1185,7 @@ impl Station {
         let _ = self.set_repeat(None);
         self.generation = generation;
         self.active = Some(Active { id: id.into(), session: Worker::new(session, sample_rate) });
+        self.open_net();
         Ok(())
     }
 

@@ -39,7 +39,13 @@ impl Air {
     fn switch_on(&mut self, i: usize) {
         let facts = RadioFacts { dial_hz: Some(7_101_000), usable: true, ..RadioFacts::default() };
         self.stations[i].radio(self.now, facts);
-        let settings = NetSettings { license: "general".into(), host: true, relay: true, repeater: false };
+        let settings = NetSettings {
+            license: "general".into(),
+            host: true,
+            relay: true,
+            repeater: false,
+            listen: false,
+        };
         self.stations[i].switch_on(self.now, settings).unwrap();
     }
 
@@ -93,7 +99,7 @@ impl Air {
     }
 
     fn messages(&self, i: usize) -> Vec<NetMessage> {
-        self.stations[i].status(self.now).messages
+        self.stations[i].messages()
     }
 }
 
@@ -169,4 +175,42 @@ fn reported_quality() {
             println!("{name} {snr} dB: reported {:.1}", got.iter().sum::<f32>() / got.len().max(1) as f32);
         }
     }
+}
+
+/// Two stations' worth of rules: a station never starts over a steady signal,
+/// however long it lasts, and gets going once it ends.
+#[test]
+fn nothing_is_sent_over_another_signal() {
+    let mut station = NetStation::new("N0CALL").unwrap();
+    let facts = RadioFacts { dial_hz: Some(7_101_000), usable: true, ..RadioFacts::default() };
+    let settings =
+        NetSettings { license: "general".into(), host: true, relay: true, repeater: false, listen: false };
+    station.radio(0.0, facts);
+    station.switch_on(0.0, settings).unwrap();
+    let (mut random, mut first) = (1u32, None);
+    for tick in 0..6_000usize {
+        let now = tick as f64 / 10.0;
+        let block: Vec<f32> = (0..TICK)
+            .map(|k| {
+                random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let noise = (random >> 20) as f32 / 4096.0 * 0.02 - 0.01;
+                let t = (tick * TICK + k) as f64 / f64::from(RATE);
+                let tone = (std::f64::consts::TAU * (1000.0 * t).fract()).sin() as f32;
+                // From 5 s to 400 s, no louder than the noise was.
+                if (5.0..400.0).contains(&now) {
+                    noise * 0.5 + tone * 0.005
+                } else {
+                    noise
+                }
+            })
+            .collect();
+        station.radio(now, facts);
+        station.feed(now, &block, RATE);
+        if station.poll(now).is_some() {
+            first = Some(now);
+            break;
+        }
+        assert!(!(6.0..400.0).contains(&now) || station.status(now).in_use, "{now}");
+    }
+    assert!(first.is_some_and(|t| t > 402.0), "{first:?}");
 }

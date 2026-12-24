@@ -1,34 +1,14 @@
-//! Error correction: the K=7, rate 1/2 convolutional code (generators 133 and
-//! 171 octal, as in many published systems), punctured to 2/3 or 3/4, with
-//! soft-decision Viterbi decoding. CRCs and bit scrambling.
+//! Error correction for the short control parts: the K=7, rate 1/2
+//! convolutional code (generators 133 and 171 octal, as in many published
+//! systems) with soft-decision Viterbi decoding. CRCs and bit scrambling.
+//! Data blocks use [`crate::ldpc`].
 
 const G: [u32; 2] = [0o133, 0o171];
 const STATES: usize = 64;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Rate {
-    Half,
-    TwoThirds,
-    ThreeQuarters,
-}
-
-impl Rate {
-    /// Which bits of the rate 1/2 stream are sent.
-    fn pattern(self) -> &'static [bool] {
-        match self {
-            Rate::Half => &[true, true],
-            Rate::TwoThirds => &[true, true, true, false],
-            Rate::ThreeQuarters => &[true, true, false, true, true, false],
-        }
-    }
-
-    /// Coded bits sent for `bytes` of data, including the tail.
-    pub fn coded_len(self, bytes: usize) -> usize {
-        let pattern = self.pattern();
-        let mother = (bytes * 8 + 6) * 2;
-        let kept = pattern.iter().filter(|&&k| k).count();
-        mother / pattern.len() * kept + pattern[..mother % pattern.len()].iter().filter(|&&k| k).count()
-    }
+/// Coded bits sent for `bytes` of data, including the tail.
+pub fn coded_len(bytes: usize) -> usize {
+    (bytes * 8 + 6) * 2
 }
 
 fn parity(v: u32) -> u8 {
@@ -36,20 +16,13 @@ fn parity(v: u32) -> u8 {
 }
 
 /// Encodes `data`, most significant bit first, and returns bits (0 or 1).
-pub fn encode(data: &[u8], rate: Rate) -> Vec<u8> {
-    let pattern = rate.pattern();
+pub fn encode(data: &[u8]) -> Vec<u8> {
     let mut state = 0u32;
-    let mut at = 0;
-    let mut out = Vec::with_capacity(rate.coded_len(data.len()));
+    let mut out = Vec::with_capacity(coded_len(data.len()));
     let bits = data.iter().flat_map(|&b| (0..8).rev().map(move |i| (b >> i) & 1));
     for bit in bits.chain([0u8; 6]) {
         let register = (u32::from(bit) << 6) | state;
-        for g in G {
-            if pattern[at % pattern.len()] {
-                out.push(parity(register & g));
-            }
-            at += 1;
-        }
+        out.extend(G.map(|g| parity(register & g)));
         state = register >> 1;
     }
     out
@@ -57,23 +30,13 @@ pub fn encode(data: &[u8], rate: Rate) -> Vec<u8> {
 
 /// Decodes `bytes` of data from soft bits: positive means 0 was sent, negative
 /// means 1, and the size is the confidence.
-pub fn decode(soft: &[f32], bytes: usize, rate: Rate) -> Vec<u8> {
-    let pattern = rate.pattern();
+pub fn decode(soft: &[f32], bytes: usize) -> Vec<u8> {
     let steps = bytes * 8 + 6;
-    let mut next = 0;
-    let mut at = 0;
     let mut metric = [f32::NEG_INFINITY; STATES];
     metric[0] = 0.0;
     let mut choices = vec![0u64; steps];
-    for choice in &mut choices {
-        let mut pair = [0f32; 2];
-        for value in &mut pair {
-            if pattern[at % pattern.len()] {
-                *value = soft.get(next).copied().unwrap_or(0.0);
-                next += 1;
-            }
-            at += 1;
-        }
+    for (step, choice) in choices.iter_mut().enumerate() {
+        let pair = [0, 1].map(|i| soft.get(step * 2 + i).copied().unwrap_or(0.0));
         let mut new = [f32::NEG_INFINITY; STATES];
         for (state, &m) in metric.iter().enumerate() {
             if m == f32::NEG_INFINITY {
@@ -158,16 +121,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_rate_round_trips_and_corrects_errors() {
+    fn round_trips_and_corrects_errors() {
         let data: Vec<u8> = (0..137u32).map(|i| (i * 37 + 11) as u8).collect();
-        for rate in [Rate::Half, Rate::TwoThirds, Rate::ThreeQuarters] {
-            let coded = encode(&data, rate);
-            assert_eq!(coded.len(), rate.coded_len(data.len()));
-            let mut soft: Vec<f32> = coded.iter().map(|&b| 1.0 - 2.0 * f32::from(b)).collect();
-            // One wrong bit in forty.
-            soft.iter_mut().skip(3).step_by(40).for_each(|v| *v = -*v);
-            assert_eq!(decode(&soft, data.len(), rate), data, "{rate:?}");
-        }
+        let coded = encode(&data);
+        assert_eq!(coded.len(), coded_len(data.len()));
+        let mut soft: Vec<f32> = coded.iter().map(|&b| 1.0 - 2.0 * f32::from(b)).collect();
+        // One wrong bit in forty.
+        soft.iter_mut().skip(3).step_by(40).for_each(|v| *v = -*v);
+        assert_eq!(decode(&soft, data.len()), data);
         assert_eq!(crc16(b"123456789"), 0x29B1);
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
     }

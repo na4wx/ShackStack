@@ -5,6 +5,52 @@ import type { Command } from "../../../packages/contracts/generated/Command";
 import type { Message } from "../../../packages/contracts/generated/Message";
 import type { Snapshot } from "../../../packages/contracts/generated/Snapshot";
 import { message, send } from "./api";
+import type { NetMessage } from "../../../packages/contracts/generated/NetMessage";
+import { progress, unfinished } from "./net";
+import { Attachment } from "./NetPanel";
+
+/** Everything kept from the ADRL chat, newest first. */
+function ChatHistory({ revision }: { revision: number }) {
+  const [list, setList] = useState<NetMessage[]>([]);
+  const [problem, setProblem] = useState("");
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    void send({ type: "list_net_messages", all: true })
+      .then((r) => r.type === "net_messages" && setList(r.data))
+      .catch((e) => setProblem(message(e)));
+  }, [revision, round]);
+  return (
+    <div className="card">
+      <h2>ADRL chat and files</h2>
+      <p className="muted">What was sent and received on the ADRL network. To write, choose the ADRL mode on the Operate screen.</p>
+      {list.length > 0 && (
+        <>
+          <div className="scroll history">
+            <table>
+              <thead><tr><th>UTC</th><th>From</th><th>To</th><th>Message</th><th>State</th></tr></thead>
+              <tbody>
+                {[...list].reverse().map((m) => (
+                  <tr key={m.id}>
+                    <td>{new Date(m.at * 1000).toISOString().slice(5, 16).replace("T", " ")}</td>
+                    <td className="mono">{m.from}</td><td className="mono">{m.to || "everyone"}</td>
+                    <td><div className="body">{m.text}</div>{m.file && <Attachment item={m} />}</td>
+                    <td className={unfinished(m) ? "warn" : undefined}>{progress(m) || m.state}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <button className="danger" onClick={() => {
+            if (!confirm("Delete all ADRL messages and files kept by this station?")) return;
+            void send({ type: "clear_net_messages" }).then(() => setRound((n) => n + 1)).catch((e) => setProblem(message(e)));
+          }}><Icon name="trash" />Delete all</button>
+        </>
+      )}
+      {list.length === 0 && <p className="empty-note">Nothing yet.</p>}
+      {problem && <p role="status" className="warn">{problem}</p>}
+    </div>
+  );
+}
 
 export default function Messages({ snap }: { snap: Snapshot | null }) {
   const tnc = snap?.tnc ?? null;
@@ -110,6 +156,7 @@ export default function Messages({ snap }: { snap: Snapshot | null }) {
         <button type="submit" disabled={!to.trim() || !body.trim()}><Icon name="save" />Save draft</button>
       </form>
       </div>
+      <ChatHistory revision={snap?.operating.net?.revision ?? 0} />
       <div className="card">
       <h2>Winlink mail (over the internet)</h2>
       <p className="muted">Sends your Winlink drafts and fetches mail when you press Connect. Passwords are not saved. Received files are saved to a folder and never opened by this app; open them only if you trust the sender.</p>

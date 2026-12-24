@@ -97,6 +97,7 @@ interface Props {
 }
 
 export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower, setLowPower, resetLayout, dialHz }: Props) {
+  const [modeSearch, setModeSearch] = useState("");
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [form, setForm] = useState<Profile | null>(null);
   const [status, setStatus] = useState("");
@@ -435,8 +436,10 @@ export default function Settings({ snap, tab, setTab, theme, setTheme, lowPower,
           <div className="card">
             <h2><Icon name="modes" size={20} />Modes</h2>
             <p className="hint">Modes switched off are left out of the mode list.</p>
+            <input type="search" aria-label="Search modes" placeholder={`Search ${snap?.modules.length ?? ""} modes`}
+              value={modeSearch} onChange={(e) => setModeSearch(e.target.value)} />
             <ul className="modes">
-              {snap?.modules.map(({ manifest: m, enabled, fault }) => (
+              {snap?.modules.filter(({ manifest: m }) => `${m.name} ${m.description}`.toLowerCase().includes(modeSearch.trim().toLowerCase())).map(({ manifest: m, enabled, fault }) => (
                 <li key={m.id}>
                   <label>
                     <input type="checkbox" checked={enabled}

@@ -78,6 +78,12 @@ pub enum Command {
     NetFile {
         id: u32,
     },
+    /// Messages of the chat and file network: the latest, or `all` that are kept.
+    ListNetMessages {
+        all: bool,
+    },
+    /// Deletes every kept message and file of the network.
+    ClearNetMessages,
     GetAlertRules,
     SetAlertRules {
         rules: crate::alerts::AlertRules,
@@ -1042,6 +1048,7 @@ pub struct Snapshot {
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum Reply {
     NetFile(crate::net::NetFile),
+    NetMessages(Vec<crate::net::NetMessage>),
     Accessories(Box<crate::accessory::AccessoryStatus>),
     LocalAi(Box<crate::assist::LocalAiStatus>),
     AlertRules(crate::alerts::AlertRules),

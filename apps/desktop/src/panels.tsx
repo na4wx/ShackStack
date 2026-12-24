@@ -1,5 +1,6 @@
 import NetPanel from "./NetPanel";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { NetMessage } from "../../../packages/contracts/generated/NetMessage";
 import type { NewContact } from "../../../packages/contracts/generated/NewContact";
 import type { OutputEvent } from "../../../packages/contracts/generated/OutputEvent";
 import type { Snapshot } from "../../../packages/contracts/generated/Snapshot";
@@ -27,13 +28,15 @@ export function usualDial(dials: number[], from: number): number | null {
   return dials.reduce((best, hz) => (distance(hz) < distance(best) ? hz : best));
 }
 const MODES = [
-  "CW", "USB", "LSB", "AM", "FM", "FT8", "FT4", "JS8", "RTTY", "PSK31", "PSK63", "PSK125", "PSK250", "PSK500", "QPSK31", "QPSK63", "QPSK125", "QPSK250", "QPSK500", "PSK", "PKT", "MFSK4", "MFSK8", "MFSK11", "MFSK16", "MFSK22", "MFSK31", "MFSK32", "MFSK64", "MFSK128", "MFSK64L", "MFSK128L", "OLIVIA", "CONTESTIA", "DOMINOEX", "THOR", "MT63", "THROB", "JT65", "JT9", "Q65", "FST4", "FST4W", "MSK144", "WSPR",
+  "CW", "USB", "LSB", "AM", "FM", "FT8", "FT4", "JS8", "RTTY", "PSK31", "PSK63", "PSK125", "PSK250", "PSK500", "QPSK31", "QPSK63", "QPSK125", "QPSK250", "QPSK500", "PSK", "PKT", "MFSK4", "MFSK8", "MFSK11", "MFSK16", "MFSK22", "MFSK31", "MFSK32", "MFSK64", "MFSK128", "MFSK64L", "MFSK128L", "OLIVIA", "CONTESTIA", "DOMINOEX", "THOR", "MT63", "THROB", "JT65", "JT9", "Q65", "FST4", "FST4W", "MSK144", "WSPR", "ADRL",
 ];
+/** Modes in which a report is readability and strength, without a tone. */
+const VOICE = ["USB", "LSB", "AM", "FM"];
 /** The log's name for what an operating mode sends. */
 const LOG_MODE: Record<string, string> = {
   cw: "CW", ft8: "FT8", ft4: "FT4", psk31: "PSK31", psk63: "PSK63", psk125: "PSK125", psk250: "PSK250", psk500: "PSK500",
   rtty45: "RTTY", rtty50: "RTTY", rtty75: "RTTY", packet1200: "PKT",
-  usb: "USB", lsb: "LSB", am: "AM", fm: "FM",
+  usb: "USB", lsb: "LSB", am: "AM", fm: "FM", adrl: "ADRL",
 };
 /** Mode families logged under one name; module ids look like "olivia-8-500". */
 const LOG_FAMILY: [string, string][] = [
@@ -157,7 +160,8 @@ function Decodes({ practice, events, toneHz, onSelect, onAnswer, onQueue, onPick
   );
 }
 
-export function ModulePanel({ practice, snap, events, onSelect, onAnswer, onQueue, onCall, onPick, worked, radioReady }: {
+export function ModulePanel({ chat, practice, snap, events, onSelect, onAnswer, onQueue, onCall, onPick, worked, radioReady }: {
+  chat: { messages: NetMessage[]; to: string; setTo: (call: string) => void };
   radioReady: boolean;
   practice: boolean;
   snap: Snapshot;
@@ -182,7 +186,7 @@ export function ModulePanel({ practice, snap, events, onSelect, onAnswer, onQueu
   return (
     <section className="panel" aria-label={module.manifest.name}>
       {module.manifest.view === "net" ? (
-        <NetPanel snap={snap} ready={radioReady} />
+        <NetPanel snap={snap} ready={radioReady} {...chat} />
       ) : module.manifest.view === "decodes" ? (
         <Decodes practice={practice} events={events} toneHz={snap.analysis_hz} onSelect={onSelect} onAnswer={onAnswer}
           onQueue={onQueue} onPick={onPick} worked={worked} myCall={snap.profile.callsign} />
@@ -235,7 +239,7 @@ export function readDraft(draft: string): Partial<NewContact> {
 
 const blank: NewContact = {
   call: "", start_utc: "", band: "20m", freq_hz: 0, mode: "CW",
-  rst_sent: "599", rst_rcvd: "599", grid: "", notes: "",
+  rst_sent: "", rst_rcvd: "", grid: "", notes: "",
 };
 
 export function ContactForm({ snap, replayUtc, dialHz, draft, setDraft, wantPractice, setWantPractice }: {
@@ -254,7 +258,8 @@ export function ContactForm({ snap, replayUtc, dialHz, draft, setDraft, wantPrac
   const defaults = { ...blank, ...(dialHz ? { freq_hz: dialHz, band: bandOf(dialHz) } : {}), ...(mode ? { mode } : {}) };
   // Only what the operator typed is kept, so the rest follows the radio.
   const typed = readDraft(draft);
-  const c: NewContact = { ...defaults, ...typed };
+  const report = VOICE.includes(typed.mode ?? defaults.mode) ? "59" : "599";
+  const c: NewContact = { ...defaults, rst_sent: report, rst_rcvd: report, ...typed };
   const [mhz, setMhz] = useState<string | null>(null);
   const contest = snap.operating.contest;
   const [received, setReceived] = useState("");

@@ -263,7 +263,7 @@ td button { min-height: 28px; margin-right: 4px; }
   .tabs { display: flex; flex: none; } .tabs button { flex: 1; border-radius: 0; }
   .tabs [aria-selected="true"] { border-bottom: 2px solid var(--accent); }
   .workspace > .logside, .workspace > .activity { flex: 1; border: 0; }
-  .show-activity .logside, .show-contact > .activity { display: none; }
+  .workspace.show-activity > .logside, .show-contact > .activity { display: none; }
   .transcript { font-size: 16px; }
   .transmit { padding: 3px 8px; max-height: 65%; } .transmit .compose input, .transmit .compose button { min-height: 30px; }
   .statusbar { font-size: 11px; gap: 10px; }
@@ -275,6 +275,7 @@ td button { min-height: 28px; margin-right: 4px; }
 @media (max-width: 1000px) and (min-width: 901px) { .source-name { display: none; } }
 /* Small screens: give the room to what is received and what is being sent. */
 @media (max-height: 540px) {
+  .trace { flex-grow: 3; }
   .spectrum-wrap { min-height: 56px; flex-basis: 16% !important; }
   .spectrum-bar, .spectrum-slot, .activity .notes { display: none; }
   .transport { padding: 2px 8px; }
@@ -447,7 +448,6 @@ button.quiet { background: none; color: var(--muted); }
 
 /* The operating screen keeps its controls slim so that what is received gets the room. */
 .source-name { min-width: 0; }
-.source > strong { flex: none; }
 .tuning { padding-top: 6px; padding-bottom: 7px; }
 .tuning .connect { margin-left: auto; }
 .transport { padding-top: 4px; padding-bottom: 4px; }
@@ -463,7 +463,7 @@ button.quiet { background: none; color: var(--muted); }
 .card.scroll table { margin-bottom: 0; }
 .empty-note { color: var(--muted); text-align: center; padding: 26px 12px; margin: 0; white-space: normal; }
 /* On the smallest screens the status bar already says live or replay. */
-@media (max-width: 900px) { .source > * { display: none; } }
+@media (max-width: 900px) { .source { display: none; } }
 @media (max-height: 540px) {
   .operating, .welcome header p { display: none; }
   .clockline { margin: 1px 0; font-size: 12px; }
@@ -488,8 +488,6 @@ button.quiet { background: none; color: var(--muted); }
 button.quiet { border-style: dashed; color: var(--muted); }
 .repeating { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 0; }
 
-/* The live or replay badge is never cut off. */
-@media (min-width: 901px) { .source:has(> strong) { min-width: 72px; } }
 /* Short screens: keep decodes readable; an empty queue and the by-hand messages give way. */
 @media (max-height: 540px) {
   .queue.empty, [aria-label="Standard messages"] { display: none; }
@@ -611,9 +609,31 @@ main .spectrum-wrap.thin { min-height: 48px; flex-basis: 48px !important; }
 /* The chat and file network. */
 .net { display: flex; flex-direction: column; gap: 8px; min-height: 0; height: 100%; }
 .net p { margin: 0; }
-.net-members { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; }
-.net-members button { display: flex; gap: 6px; align-items: baseline; }
+.net .end { margin-left: auto; }
+.net .net-write { flex-wrap: nowrap; }
+.net .net-write input:not([type="checkbox"]) { flex: 1 1 200px; min-height: 40px; font-size: 16px; }
+.net-setup { padding: 10px 12px; background: var(--panel); border: 1px solid var(--edge); border-radius: var(--radius); }
+.net-members { padding: 10px 12px; }
+.net-members ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.net-members button { width: 100%; justify-content: space-between; align-items: baseline; }
+.net-members button:disabled { opacity: 1; }
 .net-members button[aria-pressed="true"] { border-color: var(--accent); }
+.net-members .muted { font-size: 12px; font-weight: 400; }
+.foldlog { border-top: 1px solid var(--edge); }
+.foldlog > summary { padding: 10px 12px; }
+.workspace.chat { grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); }
+.workspace.chat > .logside { display: flex; border-left: 1px solid var(--edge); }
+.workspace.chat > .logside > * { border-left: 0; overflow: visible; }
+.workspace.chat > .logside > .spectrum-wrap { height: 170px; border-bottom: 1px solid var(--edge); }
+.history { max-height: 50vh; margin-bottom: 10px; }
+.history .body { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 260px; }
+/* Unread messages. */
+.statusbar .chip.unread { max-width: 44ch; }
+.chip.unread span { overflow: hidden; text-overflow: ellipsis; }
+/* With no radio its button shares the row of band keys. */
+.radio-face .tuning .keys:has(+ .connect) { flex: 1 1 60%; }
+.radio-face .tuning > button.connect { height: 32px; min-height: 32px; margin-top: 0; align-self: flex-end; background: var(--keycap); color: var(--lit); border-color: var(--rim); }
+nav .count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; }
 .net-log { flex: 1 1 auto; min-height: 90px; overflow: auto; padding: 8px 12px; background: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); }
 .net-log article { padding: 4px 0; }
 .net-log article.mine { border-left: 2px solid var(--accent); padding-left: 8px; }
@@ -621,3 +641,10 @@ main .spectrum-wrap.thin { min-height: 48px; flex-basis: 48px !important; }
 .net-log p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .net .attachment { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .net .attachment img { flex-basis: 100%; max-width: min(100%, 420px); height: auto; border-radius: var(--radius); }
+
+@media (max-width: 900px), (max-height: 540px) {
+  .workspace.chat.show-activity > .logside { display: none; }
+  .net .net-write { flex-wrap: wrap; }
+  /* The rest scrolls under it, so that it is never cut off. */
+  .radio-face .tuning > button.connect { position: sticky; right: 0; align-self: center; height: var(--control); box-shadow: -10px 0 10px var(--lcd); }
+}

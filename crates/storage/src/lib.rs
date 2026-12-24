@@ -9,6 +9,7 @@ use adif::Record;
 use chrono::NaiveDateTime;
 use rusqlite::{params, Connection, OptionalExtension};
 use shackstack_domain::bands::BANDS;
+use shackstack_domain::net::NetMessage;
 use shackstack_domain::protocol::{Award, Contact, ImportReport, NewContact, StationError};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -42,6 +43,10 @@ CREATE TABLE history (id INTEGER PRIMARY KEY, contact_id INTEGER NOT NULL, at_ut
     "
 UPDATE drafts SET key = replace(key, 'relay.mode.', 'shackstack.mode.'),
   value = replace(value, 'relay.mode.', 'shackstack.mode.');
+",
+    // The chat and file network: the message as JSON, and its content.
+    "
+CREATE TABLE net_messages (id INTEGER PRIMARY KEY, message TEXT NOT NULL, data BLOB NOT NULL);
 ",
 ];
 
@@ -92,6 +97,8 @@ const MODES: &[(&str, &str, &str)] = &[
     ("THOR", "THOR", ""),
     ("MT63", "MT63", ""),
     ("THROB", "THRB", ""),
+    // ADIF has no name for ADRL; this is its mode for ones that adapt their speed.
+    ("ADRL", "DYNAMIC", ""),
 ];
 
 fn db_error(e: rusqlite::Error) -> StationError {
@@ -559,6 +566,65 @@ impl Logbook {
             .query_row("SELECT value FROM drafts WHERE key=?1", [key], |r| r.get(0))
             .optional()
             .map_err(db_error)
+    }
+}
+
+/// Network messages kept; the oldest go first.
+const NET_KEPT: u32 = 1000;
+
+impl Logbook {
+    pub fn save_net(&mut self, items: &[(NetMessage, Vec<u8>)]) -> Result<(), StationError> {
+        let tx = self.db.transaction().map_err(db_error)?;
+        for (message, data) in items {
+            let json =
+                serde_json::to_string(message).map_err(|e| StationError::new("storage", e.to_string()))?;
+            tx.execute(
+                "INSERT OR REPLACE INTO net_messages VALUES (?1,?2,?3)",
+                params![message.id, json, data],
+            )
+            .map_err(db_error)?;
+        }
+        tx.execute(
+            "DELETE FROM net_messages WHERE id <= (SELECT max(id) FROM net_messages) - ?1",
+            [NET_KEPT],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)
+    }
+
+    /// The latest `count`, oldest first.
+    pub fn net_messages(&self, count: usize) -> Result<Vec<(NetMessage, Vec<u8>)>, StationError> {
+        let mut query = self
+            .db
+            .prepare("SELECT message, data FROM net_messages ORDER BY id DESC LIMIT ?1")
+            .map_err(db_error)?;
+        let rows =
+            query.query_map([count as i64], |r| Ok((r.get::<_, String>(0)?, r.get(1)?))).map_err(db_error)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (json, data) = row.map_err(db_error)?;
+            // One that cannot be read is no reason to lose the rest.
+            if let Ok(message) = serde_json::from_str(&json) {
+                out.push((message, data));
+            }
+        }
+        out.reverse();
+        Ok(out)
+    }
+
+    pub fn net_file(&self, id: u32) -> Result<Option<(NetMessage, Vec<u8>)>, StationError> {
+        let row: Option<(String, Vec<u8>)> = self
+            .db
+            .query_row("SELECT message, data FROM net_messages WHERE id=?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()
+            .map_err(db_error)?;
+        Ok(row.and_then(|(json, data)| Some((serde_json::from_str(&json).ok()?, data))))
+    }
+
+    pub fn clear_net(&self) -> Result<(), StationError> {
+        self.db.execute("DELETE FROM net_messages", []).map(|_| ()).map_err(db_error)
     }
 }
 

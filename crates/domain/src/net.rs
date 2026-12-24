@@ -17,6 +17,9 @@ pub struct NetSettings {
     pub relay: bool,
     /// The net is on a repeater.
     pub repeater: bool,
+    /// Only follow what is sent; nothing is ever transmitted. Needs no license.
+    #[serde(default)]
+    pub listen: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -57,17 +60,38 @@ pub struct NetMessage {
     pub file: bool,
 }
 
+impl NetMessage {
+    /// Gives a message left unfinished when its net ended its final state, and
+    /// says whether that changed it.
+    pub fn settle(&mut self) -> bool {
+        let state = match self.state.as_str() {
+            "waiting" | "sending" | "held" => "failed",
+            "receiving" => "incomplete",
+            _ => return false,
+        };
+        self.state = state.into();
+        true
+    }
+}
+
+/// Messages a net keeps at hand; older ones are only in the store.
+pub const NET_RECENT: usize = 100;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct NetStatus {
     pub on: bool,
     /// What the net is doing, in words.
     pub state: String,
-    /// `off`, `searching`, `joining`, `member`, `host` or `listening`.
+    /// `off`, `searching`, `joining`, `member`, `host`, `listening` (cannot
+    /// join) or `watching` (the operator chose only to listen).
     pub role: String,
     pub settings: NetSettings,
     pub members: Vec<NetMember>,
-    pub messages: Vec<NetMessage>,
+    /// Changes whenever the messages do.
+    pub revision: u32,
+    /// Someone else is heard on the frequency, so nothing is sent.
+    pub in_use: bool,
     /// Why nothing is being transmitted, when the rules or the radio forbid it.
     pub blocked: Option<String>,
     /// The net may run here with nobody at the controls (47 CFR 97.221(b)).
@@ -104,6 +128,8 @@ pub struct RadioFacts {
     pub usable: bool,
     pub fm: bool,
     pub lower_sideband: bool,
+    /// The S-meter, 0 to 255, when the radio gives it.
+    pub meter: Option<u8>,
 }
 
 /// One transmission the net wants to make.
@@ -130,6 +156,16 @@ pub trait NetDriver: Send {
     fn send(&mut self, now: f64, to: Option<&str>, content: NetContent) -> Result<(), String>;
     fn file(&self, id: u32) -> Option<NetFile>;
     fn status(&self, now: f64) -> NetStatus;
+    /// On, but only to listen.
+    fn listening(&self) -> bool;
+    /// The latest messages, oldest first.
+    fn messages(&self) -> Vec<NetMessage>;
+    /// Messages kept from before, oldest first, and the last number given out.
+    fn restore(&mut self, saved: Vec<(NetMessage, Vec<u8>)>, last_id: u32);
+    /// Messages and their files that are new or changed since the last call.
+    fn take_changed(&mut self) -> Vec<(NetMessage, Vec<u8>)>;
+    /// Drops every message that is not still on its way.
+    fn forget(&mut self);
     /// Off, with nothing left to send.
     fn finished(&self) -> bool;
 }

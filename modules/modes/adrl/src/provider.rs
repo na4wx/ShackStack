@@ -82,11 +82,10 @@ impl ModeProvider for NetProvider {
             "Chat, pictures and files with a group of stations",
             ViewKind::Net,
         );
-        m.capabilities.extend(["transmit".into(), "net".into()]);
+        m.capabilities.extend(["transmit".into(), "net".into(), "fm_above_50mhz".into()]);
         m.scope_hz = 4_500;
         // Inside the segments where a data station may run under automatic control.
-        m.frequencies = vec![3_590_000, 7_101_000, 14_108_000, 21_092_000, 28_135_000];
-        m
+        m.tuned("data-usb", &[3_590_000, 7_101_000, 14_108_000, 21_092_000, 28_135_000])
     }
 
     fn create(&self, config: SessionConfig, sink: Sink) -> Result<Box<dyn ModeSession>, ModuleError> {

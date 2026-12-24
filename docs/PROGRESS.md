@@ -17,6 +17,9 @@ Modes: [MODES.md](MODES.md).
 
 - ADRL (2026-12-24): own OFDM protocol for chat and files (`modules/modes/adrl`, `crates/engine/src/net.rs`,
   `NetPanel.tsx`). Modem, network, rules and engine tests pass against simulations only; never transmitted.
+  Revised the same day (message format 1, specification 0.3): LDPC error correction, repair of group messages,
+  short texts without a turn, speed reports, spectrum-based busy check, FM refused below 50 MHz, listen only,
+  stored history, its own screen layout and unread notices.
 
 ## Next
 1. Operator: bench checklist, off-air checks of the modes, accounts for uploads and Winlink.

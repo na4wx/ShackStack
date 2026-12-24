@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use shackstack_domain::net::NetSettings;
 use shackstack_domain::protocol::{Command, StationError};
 use std::collections::VecDeque;
 use std::path::Path;
@@ -69,6 +70,7 @@ fn needs(command: &Command) -> Role {
         | ListClips
         | ListMacros
         | ListMessages
+        | ListNetMessages { .. }
         | ListBackups
         | Awards { .. }
         | Map { .. }
@@ -163,6 +165,7 @@ fn needs(command: &Command) -> Role {
         | NetSend { .. }
         | NetPresent
         | NetFile { .. }
+        | ClearNetMessages
         | SaveMidiBindings { .. }
         | RequestTransmit { .. } => Role::Operator,
         TuneAudio { .. } | HandKey { .. } => Role::Admin,
@@ -187,7 +190,7 @@ fn transmits(command: &Command) -> bool {
             | LinkStart { .. }
             | LinkSend { .. }
             | LinkDisconnect
-            | NetStart { .. }
+            | NetStart { settings: NetSettings { listen: false, .. }, .. }
             | NetSend { .. }
             | HandKey { .. }
             | RequestTransmit { .. }

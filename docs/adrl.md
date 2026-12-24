@@ -31,6 +31,11 @@ simulated radio paths. It has never transmitted on a real radio.
 | Largest message | 32 KB | About 2 minutes at 2.4 kbit/s; longer would tie up the channel |
 | Pictures | Reduced to 640 pixels and 16 KB JPEG | About a minute on a fair HF path |
 | Delivery marks | Only for messages to one station | Sixteen marks per group message would use more air than the message |
+| Lost pieces of a group message | Stations ask for them; one question serves everyone missing the same | Costs nothing when all goes well |
+| Error correction | A low-density parity-check code for data, built by a recipe in the specification | About 2 dB better than the first version: one speed step faster on the same path |
+| Short texts | Sent without asking for a turn | Asking takes as long as the text |
+| Starting speed | What the other end says it can copy | The two directions of a path differ |
+| History | The last 1,000 messages and files are kept in the station's database | They used to vanish with the mode |
 | Turn length | 20 s on HF, 30 s on FM | Short texts get in between pieces of a long file |
 | Unattended use | Only where 47 CFR 97.221(b) allows | Elsewhere it switches off after 30 minutes without the operator |
 | Airtime | At most half of any 5 minutes | Spares the transmitter |
@@ -40,7 +45,15 @@ simulated radio paths. It has never transmitted on a real radio.
 1. Connect the radio's control and audio. Set data USB (HF) or FM (VHF and UHF), flat audio, little or no
    ALC, and reduced power: the signal has sharp peaks.
 2. Choose **ADRL**, listen to the radio, choose your license class, and switch the net on.
+   **Listen only** follows a net and never transmits; it needs no license and no transmitter.
 3. **STOP TX** ends everything at once. **Leave the net** says goodbye first.
+
+Choosing ADRL on HF sets data USB and its usual frequency on that band. Above 50 MHz it keeps the channel you
+are on and sets data FM. Unread messages show as a number beside **Operate** and in the status bar; everything
+kept is under **Messages**, where it can be deleted.
+
+*Frequency in use* means another signal is heard, and nothing is sent until it has been gone for 3 seconds. A
+steady noise in the passband from your own surroundings does this too: move the dial a little.
 
 A remote station also stops when the connecting computer lets go of transmit control or disappears.
 
@@ -51,16 +64,17 @@ Percentage of data blocks that arrived, narrow (HF) signal, signal-to-noise meas
 
 | Level | bit/s | Clean 10 / 20 dB | Good 10 / 20 dB | Poor 10 / 20 dB |
 |---|---|---|---|---|
-| 1 | 655 | 100 / 100 | 100 / 100 | 100 / 100 |
-| 2 | 1,266 | 100 / 100 | 100 / 100 | 100 / 100 |
-| 3 | 1,837 | 100 / 100 | 39 / 100 | 41 / 99 |
-| 4 | 2,370 | 99 / 100 | 36 / 100 | 21 / 91 |
-| 5 | 3,348 | 3 / 100 | 0 / 76 | 0 / 35 |
-| 6 | 4,204 | 0 / 100 | 0 / 29 | 0 / 1 |
-| 7 | 4,613 | 0 / 89 | 0 / 1 | 0 / 0 |
+| 1 | 659 | 100 / 100 | 100 / 100 | 100 / 100 |
+| 2 | 1,273 | 100 / 100 | 100 / 100 | 100 / 100 |
+| 3 | 1,846 | 100 / 100 | 51 / 100 | 99 / 100 |
+| 4 | 2,385 | 100 / 100 | 50 / 100 | 77 / 100 |
+| 5 | 3,047 | 99 / 100 | 6 / 100 | 1 / 98 |
+| 6 | 3,358 | 79 / 100 | 0 / 99 | 0 / 84 |
+| 7 | 4,234 | 0 / 100 | 0 / 56 | 0 / 21 |
+| 8 | 4,631 | 0 / 100 | 0 / 9 | 0 / 0 |
 
-Expect about 1,200 to 2,400 bit/s on a typical HF path, and more only on strong, steady ones. A 4 KB picture,
-through the whole station software with turns and delivery marks, took about 20 seconds in simulation. The FM
+Expect about 1,200 to 3,000 bit/s on a typical HF path, and more only on strong, steady ones. A 4 KB picture,
+through the whole station software with turns and delivery marks, took 9 to 18 seconds in simulation. The FM
 tone set carries about half as much again, if the radio passes audio that wide; on the operator's FT-991A that
 is not measured in data mode.
 
@@ -72,7 +86,7 @@ operator is the control operator and is responsible (97.105). Other countries di
 | Rule | How it is met |
 |---|---|
 | Data only in data segments, by license class (97.301, 97.305) | Checked before every transmission against the radio's frequency |
-| HF data with a specified code, at most 2.8 kHz (97.307(f)) | The signal is under 2.8 kHz |
+| Widest data signal: 2.8 kHz below 50 MHz, 20 kHz on 6 m and 2 m, 100 kHz on 222 and 420 MHz (97.307(f)) | The occupied width is checked before every transmission, so FM is refused below 50 MHz, 10 m included |
 | A publicly documented technique counts as a specified code (97.309(a)(4)) | The specification describes all of it, and must stay published |
 | No encryption or obscured meaning (97.113(a)(4)) | None; compression and scrambling are published |
 | Station identification (97.119) | Every transmission carries the callsign |

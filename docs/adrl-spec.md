@@ -1,11 +1,11 @@
-# ADRL (Adaptive Digital Radio Line): specification 0.2
+# ADRL (Adaptive Digital Radio Line): specification 0.3
 
 A chat and file network for amateur radio: one station hosts, others join, and they send text, bulletins,
 files and pictures to each other through an ordinary transceiver's audio. This document describes everything
 sent on the air, so that anyone can receive it or write their own software. Nothing is encrypted or obscured.
 
 Implemented in [modules/modes/adrl](../modules/modes/adrl). **Tested only against simulations, never on the
-air.** The reasons behind the design are in [adrl.md](adrl.md). Message format version: 0.
+air.** The reasons behind the design are in [adrl.md](adrl.md). Message format version: 1.
 
 Numbers are sent most significant byte first. Bit 0 is the least significant.
 
@@ -49,8 +49,8 @@ the pilots of symbol *n* carry known(3, *n*).
 
 | Field | Bytes |
 |---|---|
-| Always `01` | 1 |
-| Data level, 1 to 7 | 1 |
+| Always `02` | 1 |
+| Data level, 1 to 8 | 1 |
 | Control length, without its check (at most 600) | 2 |
 | Number of data blocks (at most 300) | 2 |
 | Length of each block, without its check (at most 200) | 2 |
@@ -69,11 +69,7 @@ The header, the control segment and each block is one *codeword*:
 
 1. **Scramble:** XOR each byte with the low byte of successive words of sequence(`1ACFFC1D`), restarted for
    each codeword. This only evens out the signal.
-2. **Convolutional code:** constraint length 7, rate 1/2, generators 133 and 171 (octal). Bits go in most
-   significant first, followed by six zeros. The register is `(new bit << 6) | state`; the two outputs are the
-   parity of the register masked with each generator; the next state is the register shifted right by one.
-3. **Puncture**, repeating over the output: rate 1/2 keeps `11`; 2/3 keeps `1110`; 3/4 keeps `110110`.
-4. At level 0 only, the coded codeword is sent three times in a row.
+2. **Protect** it with one of the two codes below.
 
 All codewords of one segment are then joined and **interleaved**: take the list 0 to *n*−1; with
 sequence(`53484E31 ^ n`), for *i* from *n*−1 down to 1, swap entries *i* and (word mod (*i*+1)). The bit sent
@@ -82,18 +78,47 @@ in position *j* is the coded bit at position `list[j]`.
 The bits fill the segment's non-pilot tones from lowest to highest, then the next symbol. Spare places in the
 last symbol are filled from sequence(`0B5E55ED`), restarted for each segment.
 
+**Level 0, the header and control:** a convolutional code, constraint length 7, rate 1/2, generators 133 and 171 (octal). Bits go in most
+significant first, followed by six zeros. The register is `(new bit << 6) | state`; the two outputs are the
+parity of the register masked with each generator; the next state is the register shifted right by one. The
+whole coded codeword is sent three times in a row.
+
+**Levels 1 to 8, data blocks:** a low-density parity-check code of the repeat-accumulate kind. The *k* data
+bits, most significant first, are sent as they are, followed by *m* parity bits. Parity bit *j* is parity bit
+*j*−1 (0 for the first) XOR every data bit that check *j* covers.
+
+| Rate | Checks *m* | Data bits covered by 8 checks |
+|---|---|---|
+| 1/2 | *k* | those whose number is divisible by 4 |
+| 2/3 | *k*/2, rounded up | by 5 |
+| 3/4 | *k*/3, rounded up | by 6 |
+
+All other data bits are covered by 3 checks. Which ones is found by this recipe, the same for sender and
+receiver:
+
+1. *most* = the total number of coverings divided by *m*, rounded up. Start
+   sequence(`4144524C ^ (m << 16) ^ k`), kept to 32 bits.
+2. For each data bit in order, choose its checks one at a time: draw *c* = word mod *m*, counting draws from 1
+   for each choice, until one is accepted.
+3. Reject *c* if the bit already has it. Reject it if check *c* already covers *most* bits, during the first
+   800 draws. Reject it, during the first 400 draws, if for any check *d* the bit already has, *c* and *d* are
+   the same or neighbours, or some bit (this one or an earlier one) already has both.
+
+The code is linear, so any soft decoder works; ShackStack uses min-sum, scaled by 0.8, for up to 40 rounds.
+
 ### Levels
 
 | Level | Modulation | Code | Narrow, bit/s | Use |
 |---|---|---|---|---|
 | 0 | BPSK | 1/2, sent 3 times | about 220 | header and control |
-| 1 | BPSK | 1/2 | 655 | data |
-| 2 | QPSK | 1/2 | 1,266 | data |
-| 3 | QPSK | 3/4 | 1,837 | data |
-| 4 | 16QAM | 1/2 | 2,370 | data |
-| 5 | 16QAM | 3/4 | 3,348 | data |
-| 6 | 64QAM | 2/3 | 4,204 | data |
-| 7 | 64QAM | 3/4 | 4,613 | data |
+| 1 | BPSK | 1/2 | 659 | data |
+| 2 | QPSK | 1/2 | 1,273 | data |
+| 3 | QPSK | 3/4 | 1,846 | data |
+| 4 | 16QAM | 1/2 | 2,385 | data |
+| 5 | 16QAM | 2/3 | 3,047 | data |
+| 6 | 16QAM | 3/4 | 3,358 | data |
+| 7 | 64QAM | 2/3 | 4,234 | data |
+| 8 | 64QAM | 3/4 | 4,631 | data |
 
 Constellations are Gray coded, the first half of a tone's bits (most significant first) on the real axis and
 the second half on the imaginary. Amplitudes for bit values 0, 1, 2 …: one bit `+1, −1`; two bits
@@ -115,7 +140,7 @@ are scaled by 1/√2, 1/√10 and 1/√42.
 
 | Field | Bytes | Content |
 |---|---|---|
-| Version and type | 1 | high 4 bits: 0; low 4 bits: type |
+| Version and type | 1 | high 4 bits: 1; low 4 bits: type |
 | Flags | 1 | bit 0: passed on for another station; bit 1: repeater net |
 | Net ID | 2 | 0 when not yet in a net |
 | Source | 1 | address of the station transmitting |
@@ -134,19 +159,20 @@ or too few bytes. Extra bytes at the end are ignored.
 | Type | Name | Body after the header |
 |---|---|---|
 | 0 | CALL | willing to host (1) |
-| 1 | HEARTBEAT | members (2), sponsored (2), successors (3), listed (2), one callsign for each listed bit |
+| 1 | HEARTBEAT | members (2), sponsored (2), successors (3), listed (2), one callsign for each listed bit, then author (callsign) and number (2) of the latest message to everyone that the host has whole; an empty callsign when there is none |
 | 2 | NET | how well the CALL was heard, dB (1, signed); flags (1): 1 hears the host, 2 can be go-between |
 | 3 | JOIN | willing to host (1) |
-| 4 | WELCOME | newcomer's callsign, address given (1) |
+| 4 | WELCOME | newcomer's callsign, address given (1), level (1) |
 | 5 | FULL | newcomer's callsign |
 | 6 | REQUEST | bytes waiting (4) |
 | 7 | GRANT | address that may send (1), seconds (1) |
-| 8 | DATA | author, addressee (callsigns), message number (2), total blocks (2); blocks follow as data |
-| 9 | ACK | author, number (2), stage (1), tone mask (8), base (2), length (1), bitmap |
-| 10 | REPORT | stations heard (2), stations missed (2), willing to host (1) |
+| 8 | DATA | author, addressee (callsigns), message number (2), total blocks (2), blocks still to come in later transfers (2); blocks follow as data |
+| 9 | ACK | author, number (2), stage (1), tone mask (8), level (1), base (2), length (1), bitmap |
+| 10 | REPORT | stations heard (2), stations missed (2), willing to host (1), then 4 bits of level for each station heard, in address order, the first in the high half of a byte |
 | 11 | CHECK | none |
 | 12 | HEARD | seconds since the host was heard (1) |
 | 13 | LEAVE | successor's address (1), net to join instead (2) |
+| 14 | NEED | author, number (2), tone mask (8), level (1), base (2), length (1), bitmap |
 
 In the 16-bit station sets, bit *n* stands for address *n*+1.
 
@@ -155,6 +181,12 @@ In the 16-bit station sets, bit *n* stands for address *n*+1.
 **ACK:** stage 0 partial, 1 held by a relaying station, 2 delivered, 3 could not be delivered. All blocks
 before *base* have arrived; bit *i* of the bitmap (at most 25 bytes) says block *base*+*i* has. The tone mask
 names the tones that arrived well in the transfer.
+
+**NEED** asks its destination for the missing blocks of a message to everyone, described as in an ACK. An
+empty bitmap asks for every block from *base*. Blocks beyond the bitmap count as missing.
+
+**Level**, wherever it appears, is the fastest level that station should be able to copy from the other one,
+as section 5 finds it; 0 means it is not known.
 
 ### What a message contains
 
@@ -235,15 +267,44 @@ heartbeat after 1 to 9.
   of 1024 or less first, then in order of asking; its own messages take their turn the same way.
 - GRANT names one station for 20 seconds (HF) or 30 (FM). That station sends one DATA transfer within it.
   Everyone else stays quiet; only delivery marks, LEAVE and grants passed on by a go-between may go.
+- **Short messages go without asking.** When everything left of a message fits a transfer of 3.5 or less, and
+  it has not been tried that way before, a member not behind a go-between sends the DATA itself where it would
+  have sent REQUEST. It may collide, so the host answers one to everyone with an ACK: *held* when whole, or
+  *partial*. Without an answer the sender goes on with REQUEST.
 - Before transmitting, a station listens; if the channel is busy it waits and tries 0.3 to 1.5 later.
+
+### Is the channel in use?
+
+Any one of these counts, for 3 seconds after it was last seen, unless the sound was one of the net's own bursts:
+
+- a part of the spectrum 94 Hz wide holds more than 4 times the power of the middle one (the median) of its neighbours, 8 on each
+  side, over half a second: a carrier, Morse, teletype, voice;
+- the sound has more than 6.3 times (8 dB) its usual power, which is the quietest tenth of the last ten
+  minutes;
+- the radio's S-meter is about two S-units above its own usual reading, twice in a row.
+
+This is ShackStack's test; other software may use another, but loudness alone is not enough, because a radio's
+automatic gain can make a steady signal as quiet as noise.
 
 ### Delivery
 
 - The addressee of a transfer answers ACK 0.5 after it ends. The sender sends only what is missing.
 - With no mark within 10, the sender tries again. It gives up after 4 turns without progress, or 20 minutes
   without any.
-- A message to everyone is sent once and not acknowledged; one that stays incomplete for 5 minutes is shown as
-  incomplete.
+- A message to everyone is sent once and not acknowledged, except as above. One that stays incomplete for 5
+  minutes is shown as incomplete until the rest arrives.
+
+### Filling in a message to everyone
+
+- A station missing blocks sends NEED to the station that last sent them, in the request window after the last
+  transfer of the message, or 60 after hearing the last of it. It asks again every 60, up to 5 times without
+  getting any of it, from the third time asking the host.
+- A station that hears a NEED covering all that it misses itself does not ask, and waits another 60.
+- Whoever is asked sends the missing blocks to everyone again, as another transfer with its own turn, one
+  level slower for each time it has done so (at most three). It keeps messages for 10 minutes for this and
+  sends one again at most 10 times. The host also answers for messages it only received.
+- A station that has none of the message named in the HEARTBEAT, and did not hear it named in the first
+  HEARTBEAT after joining, asks the host for all of it.
 
 ### Relaying
 
@@ -262,8 +323,10 @@ stations they did not hear.
 ## 5. Speed
 
 - Header and control always use level 0.
-- The starting level for a station comes from the signal quality measured on what it sends: level 2 from 10
-  dB, 3 from 14, 4 from 17, 5 from 20, 6 from 21.7, 7 from 23.
+- Each station finds the level it can copy from the signal quality it measures on what the other sends: level 2
+  from 7 dB, 3 from 11, 4 from 12.5, 5 from 15.5, 6 from 17, 7 from 20, 8 from 21.5. It tells the other in
+  ACK, NEED, REPORT and WELCOME (not in one passed on by a go-between, which has another path).
+- The starting level to a station is the one it last told us; until then, the one we find for it.
 - After a transfer with nothing lost, one step up (at most three above that start); with more than a quarter
   lost, one down; with no mark at all, two down and the tone report is forgotten.
 - A sender uses only tones that are in the receiver's last tone mask and in the set for the band. With fewer
@@ -276,7 +339,12 @@ The operator marks the net as on a repeater, and every message sets flag bit 1. 
 there are no go-betweens; each transmission starts with 0.5 of silence while the repeater keys up, and follows
 2 of quiet. A transfer is at most 30, well inside usual repeater time-outs.
 
-## 7. What software must do
+## 7. Listening only
+
+A station may follow a net without joining: it shows the members named in heartbeats and the messages to
+everyone, and transmits nothing at all.
+
+## 8. What software must do
 
 - Transmit only while the operator has the net switched on; offer hosting and relaying as separate choices.
 - Stop at once when told to, sending nothing more.
@@ -286,7 +354,7 @@ there are no go-betweens; each transmission starts with 0.5 of silence while the
 - Limit airtime (ShackStack: half of any five minutes) and listen before transmitting.
 - Say that every message is public.
 
-## 8. Limits of this version
+## 9. Limits of this version
 
 - Never tried on the air. Speeds and timers come from simulation.
 - United States rules only; lower sideband is not supported.

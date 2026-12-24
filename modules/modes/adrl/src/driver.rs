@@ -2,6 +2,7 @@
 //! depend on where the radio is, keeps the message list, and never transmits
 //! by itself: it hands bursts to the engine.
 
+use crate::channel::Channel;
 use crate::message::{safe_name, Content, Kind};
 use crate::modem::{modulate, Receiver, SAMPLE_RATE};
 use crate::node::{Config, Delivery, Event, Node, Role};
@@ -12,7 +13,8 @@ use shackstack_domain::net::*;
 use shackstack_dsp::Resampler;
 use std::collections::VecDeque;
 
-const KEPT_MESSAGES: usize = 100;
+/// Held in memory; the engine stores more.
+const KEPT_MESSAGES: usize = NET_RECENT;
 /// The longest typed text, and the most of a received one that is shown.
 const MAX_TEXT: usize = 4_000;
 /// How long a goodbye has to get out.
@@ -24,13 +26,17 @@ const DUTY_WINDOW_S: f64 = 300.0;
 /// transmission waits for the repeater to key up before the signal starts.
 const REPEATER_QUIET_S: f64 = 2.0;
 const REPEATER_LEAD_S: f64 = 0.5;
-/// Audio this much louder than the quiet level means the channel is in use.
-const BUSY_OVER_QUIET: f32 = 2.5;
+/// Audio with this many times the usual power is a transmission not over yet.
+const LOUD: f32 = 6.3;
+/// Retuning by more than this makes it another channel.
+const SAME_CHANNEL_HZ: u64 = 100;
 
 struct Stored {
     message: NetMessage,
-    number: u16,
+    /// The number it has on the net; `None` for one kept from before.
+    number: Option<u16>,
     data: Vec<u8>,
+    changed: bool,
 }
 
 pub struct NetStation {
@@ -43,7 +49,7 @@ pub struct NetStation {
     line: String,
     receiver: Receiver,
     resampler: Option<(u32, Resampler)>,
-    quiet: f32,
+    channel: Channel,
     heard_loud: f64,
     facts: RadioFacts,
     blocked: Option<String>,
@@ -51,6 +57,7 @@ pub struct NetStation {
     last_operator: f64,
     messages: VecDeque<Stored>,
     next_id: u32,
+    revision: u32,
     sent: VecDeque<(f64, f64)>,
 }
 
@@ -80,7 +87,7 @@ impl NetStation {
             line: "Off".into(),
             receiver: Receiver::new(),
             resampler: None,
-            quiet: f32::MAX,
+            channel: Channel::default(),
             heard_loud: f64::MIN,
             facts: RadioFacts::default(),
             blocked: None,
@@ -88,6 +95,7 @@ impl NetStation {
             last_operator: 0.0,
             messages: VecDeque::new(),
             next_id: 0,
+            revision: 0,
             sent: VecDeque::new(),
         })
     }
@@ -113,9 +121,22 @@ impl NetStation {
         rules::check(license, low, high).err()
     }
 
+    /// What was still on its way when the net ended goes no further.
+    fn settle(&mut self) {
+        for s in &mut self.messages {
+            s.changed |= s.message.settle();
+            s.number = None;
+        }
+        self.revision += 1;
+    }
+
     fn take_events(&mut self, now: f64) {
         let Some(node) = self.node.as_mut() else { return };
-        for event in node.take_events() {
+        let events = node.take_events();
+        if events.iter().any(|e| !matches!(e, Event::Notice(_))) {
+            self.revision += 1;
+        }
+        for event in events {
             match event {
                 Event::Notice(text) => self.line = text,
                 Event::Delivery { number, state } => {
@@ -128,9 +149,10 @@ impl NetStation {
                         Delivery::Failed => "failed",
                     };
                     if let Some(s) =
-                        self.messages.iter_mut().find(|s| s.message.outgoing && s.number == number)
+                        self.messages.iter_mut().find(|s| s.message.outgoing && s.number == Some(number))
                     {
                         s.message.state = state.into();
+                        s.changed = true;
                     }
                 }
                 Event::Progress { number, from, have, total } => {
@@ -166,13 +188,20 @@ fn incoming<'a>(
     number: u16,
     from: &str,
 ) -> &'a mut Stored {
-    let found =
-        messages.iter().position(|s| !s.message.outgoing && s.number == number && s.message.from == from);
+    let found = messages
+        .iter()
+        .position(|s| !s.message.outgoing && s.number == Some(number) && s.message.from == from);
     let at = found.unwrap_or_else(|| {
         *next_id += 1;
-        messages.push_back(Stored { message: blank(*next_id, now, from), number, data: Vec::new() });
+        messages.push_back(Stored {
+            message: blank(*next_id, now, from),
+            number: Some(number),
+            data: Vec::new(),
+            changed: true,
+        });
         messages.len() - 1
     });
+    messages[at].changed = true;
     &mut messages[at]
 }
 
@@ -207,6 +236,25 @@ fn fill(message: &mut NetMessage, content: &Content) {
 
 impl NetDriver for NetStation {
     fn switch_on(&mut self, now: f64, settings: NetSettings) -> Result<(), String> {
+        if settings.listen {
+            if !self.settings.listen && !self.finished() {
+                return Err("Switch the net off first, and let it say goodbye.".into());
+            }
+            self.settle();
+            self.settings = settings;
+            let config = Config {
+                call: self.call.clone(),
+                may_host: false,
+                may_relay: false,
+                repeater: self.settings.repeater,
+                wide: self.facts.fm,
+            };
+            let mut node = Node::new(config, 1);
+            node.watch();
+            self.node = Some(node);
+            (self.on, self.leaving, self.blocked) = (true, None, None);
+            return Ok(());
+        }
         License::parse(&settings.license).ok_or("Choose your license class.")?;
         let config = Config {
             call: self.call.clone(),
@@ -221,6 +269,7 @@ impl NetDriver for NetStation {
         }
         let seed = (now * 1000.0) as u64 as u32
             ^ self.call.bytes().fold(0, |s: u32, b| s.wrapping_mul(31) + u32::from(b));
+        self.settle();
         let mut node = Node::new(config, seed);
         node.start(now);
         self.node = Some(node);
@@ -235,8 +284,9 @@ impl NetDriver for NetStation {
     fn switch_off(&mut self, now: f64) {
         if let Some(node) = self.node.as_mut() {
             node.stop();
-            self.leaving = Some(now + LEAVING_S);
+            self.leaving = (!self.settings.listen).then_some(now + LEAVING_S);
         }
+        self.settle();
         self.on = false;
         self.line = "Off".into();
     }
@@ -247,6 +297,7 @@ impl NetDriver for NetStation {
         }
         if self.on {
             self.line = format!("Switched off: {why}");
+            self.settle();
         }
         self.on = false;
         self.leaving = None;
@@ -257,8 +308,12 @@ impl NetDriver for NetStation {
     }
 
     fn radio(&mut self, now: f64, facts: RadioFacts) {
+        let moved = |a: u64, b: u64| a.abs_diff(b) > SAME_CHANNEL_HZ;
+        if self.facts.dial_hz.zip(facts.dial_hz).is_some_and(|(a, b)| moved(a, b)) {
+            self.channel = Channel::default();
+        }
         self.facts = facts;
-        if !self.on {
+        if !self.on || self.settings.listen {
             return;
         }
         self.blocked = self.forbidden();
@@ -284,16 +339,23 @@ impl NetDriver for NetStation {
             }
             self.resampler.as_mut().map_or_else(Vec::new, |r| r.1.push(samples))
         };
-        let level = (samples.iter().map(|v| v * v).sum::<f32>() / samples.len() as f32).sqrt();
-        // The quiet level is the lowest seen, creeping up so that it follows changes.
-        self.quiet = level.min(self.quiet * 1.002).max(1e-5);
-        if level > self.quiet * BUSY_OVER_QUIET {
+        let heard = self.receiver.push(&audio);
+        if self.receiver.busy() || !heard.is_empty() {
+            self.channel.was_ours();
+        } else {
+            self.channel.feed(now, &audio, self.facts.meter);
+        }
+        let power = samples.iter().map(|v| v * v).sum::<f32>() / samples.len() as f32;
+        if self.channel.usual().is_some_and(|usual| power > usual.max(1e-10) * LOUD) {
             self.heard_loud = now;
         }
-        let heard = self.receiver.push(&audio);
         if let Some(node) = self.node.as_mut() {
             for burst in &heard {
                 node.receive(now, burst);
+            }
+            // Nothing is asked for a burst while listening, so time passes here.
+            if self.settings.listen {
+                node.poll(now, true);
             }
         }
         self.take_events(now);
@@ -303,7 +365,7 @@ impl NetDriver for NetStation {
         if self.leaving.is_some_and(|until| now > until) {
             self.leaving = None;
         }
-        if !self.on && self.leaving.is_none() {
+        if self.settings.listen || (!self.on && self.leaving.is_none()) {
             return None;
         }
         let node = self.node.as_mut()?;
@@ -316,7 +378,8 @@ impl NetDriver for NetStation {
         }
         let resting = self.sent.iter().map(|s| s.1).sum::<f64>() > DUTY * DUTY_WINDOW_S;
         let hold = if self.settings.repeater { REPEATER_QUIET_S } else { 0.4 };
-        let busy = resting || self.receiver.busy() || now - self.heard_loud < hold;
+        let in_use = self.channel.in_use(now) || now - self.heard_loud < hold;
+        let busy = resting || self.receiver.busy() || in_use;
         let burst = node.poll(now, busy);
         self.take_events(now);
         let burst = burst?;
@@ -376,7 +439,8 @@ impl NetDriver for NetStation {
         message.outgoing = true;
         message.to = to.unwrap_or("").into();
         message.state = "waiting".into();
-        self.messages.push_back(Stored { message, number, data: content.data });
+        self.messages.push_back(Stored { message, number: Some(number), data: content.data, changed: true });
+        self.revision += 1;
         self.take_events(now);
         Ok(())
     }
@@ -413,7 +477,7 @@ impl NetDriver for NetStation {
                 .find(|m| m.host)
                 .map_or_else(|| "On the net".into(), |h| format!("On the net hosted by {}", h.call)),
             Role::Host => "Hosting the net".into(),
-            Role::Listening => "Listening only".into(),
+            Role::Listening | Role::Watching => "Listening only".into(),
         };
         let role = match role {
             Role::Off => "off",
@@ -422,6 +486,7 @@ impl NetDriver for NetStation {
             Role::Member => "member",
             Role::Host => "host",
             Role::Listening => "listening",
+            Role::Watching => "watching",
         };
         let attended_left = (self.last_operator + rules::ATTENDANCE_S - now).max(0.0);
         NetStatus {
@@ -430,11 +495,46 @@ impl NetDriver for NetStation {
             role: role.into(),
             settings: self.settings.clone(),
             members,
-            messages: self.messages.iter().map(|s| s.message.clone()).collect(),
+            revision: self.revision,
+            in_use: self.on && self.channel.in_use(now),
             blocked: self.blocked.clone(),
             unattended: self.unattended,
-            minutes_left: (self.on && !self.unattended).then(|| (attended_left / 60.0).ceil() as u32),
+            minutes_left: (self.on && !self.unattended && !self.settings.listen)
+                .then(|| (attended_left / 60.0).ceil() as u32),
         }
+    }
+
+    fn listening(&self) -> bool {
+        self.on && self.settings.listen
+    }
+
+    fn messages(&self) -> Vec<NetMessage> {
+        self.messages.iter().map(|s| s.message.clone()).collect()
+    }
+
+    fn restore(&mut self, saved: Vec<(NetMessage, Vec<u8>)>, last_id: u32) {
+        self.next_id = self.next_id.max(last_id);
+        self.revision += 1;
+        let saved = saved.into_iter().map(|(mut message, data)| {
+            let changed = message.settle();
+            Stored { message, number: None, data, changed }
+        });
+        self.messages = saved.chain(std::mem::take(&mut self.messages)).collect();
+    }
+
+    fn take_changed(&mut self) -> Vec<(NetMessage, Vec<u8>)> {
+        self.messages
+            .iter_mut()
+            .filter_map(|s| std::mem::take(&mut s.changed).then(|| (s.message.clone(), s.data.clone())))
+            .collect()
+    }
+
+    fn forget(&mut self) {
+        self.messages.retain_mut(|s| {
+            s.changed = true;
+            matches!(s.message.state.as_str(), "waiting" | "sending" | "held" | "receiving")
+        });
+        self.revision += 1;
     }
 
     fn finished(&self) -> bool {

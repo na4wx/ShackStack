@@ -19,4 +19,8 @@ relay: boolean,
 /**
  * The net is on a repeater.
  */
-repeater: boolean, };
+repeater: boolean, 
+/**
+ * Only follow what is sent; nothing is ever transmitted. Needs no license.
+ */
+listen: boolean, };

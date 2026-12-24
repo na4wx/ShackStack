@@ -2,7 +2,8 @@
 //! radio's audio. A burst is a preamble, a short PHY header, one control
 //! segment at the sturdy level and, optionally, data blocks at a faster level.
 
-use crate::fec::{self, Rate, Sequence};
+use crate::fec::{self, Sequence};
+use crate::ldpc::{self, Rate};
 use rustfft::{num_complex::Complex32 as C, Fft, FftPlanner};
 use std::sync::Arc;
 
@@ -75,24 +76,61 @@ fn is_pilot(tone: usize) -> bool {
     (tone - FIRST).is_multiple_of(PILOT_EVERY)
 }
 
-/// A data speed: bits for each tone and the error correction rate.
+/// How the bits of a codeword are protected.
+#[derive(Debug, Clone, Copy)]
+pub enum Code {
+    /// Headers and control: the convolutional code, sent three times over.
+    Control,
+    Data(Rate),
+}
+
+impl Code {
+    const COPIES: usize = 3;
+
+    fn coded_len(self, bytes: usize) -> usize {
+        match self {
+            Code::Control => fec::coded_len(bytes) * Self::COPIES,
+            Code::Data(rate) => rate.coded_len(bytes),
+        }
+    }
+    fn encode(self, data: &[u8]) -> Vec<u8> {
+        match self {
+            Code::Control => fec::encode(data).repeat(Self::COPIES),
+            Code::Data(rate) => ldpc::encode(data, rate),
+        }
+    }
+    fn decode(self, soft: &[f32], bytes: usize) -> Vec<u8> {
+        match self {
+            Code::Control => {
+                let mut sum = vec![0.0; fec::coded_len(bytes)];
+                for copy in soft.chunks(sum.len()) {
+                    sum.iter_mut().zip(copy).for_each(|(s, v)| *s += v);
+                }
+                fec::decode(&sum, bytes)
+            }
+            Code::Data(rate) => ldpc::decode(soft, bytes, rate),
+        }
+    }
+}
+
+/// A speed: bits for each tone and the error correction.
 #[derive(Debug, Clone, Copy)]
 pub struct Level {
     pub bits: usize,
-    pub rate: Rate,
-    pub repeat: usize,
+    pub code: Code,
 }
 
 /// Level 0 is the control level; 1 and up carry data.
-pub const LEVELS: [Level; 8] = [
-    Level { bits: 1, rate: Rate::Half, repeat: 3 },
-    Level { bits: 1, rate: Rate::Half, repeat: 1 },
-    Level { bits: 2, rate: Rate::Half, repeat: 1 },
-    Level { bits: 2, rate: Rate::ThreeQuarters, repeat: 1 },
-    Level { bits: 4, rate: Rate::Half, repeat: 1 },
-    Level { bits: 4, rate: Rate::ThreeQuarters, repeat: 1 },
-    Level { bits: 6, rate: Rate::TwoThirds, repeat: 1 },
-    Level { bits: 6, rate: Rate::ThreeQuarters, repeat: 1 },
+pub const LEVELS: [Level; 9] = [
+    Level { bits: 1, code: Code::Control },
+    Level { bits: 1, code: Code::Data(Rate::Half) },
+    Level { bits: 2, code: Code::Data(Rate::Half) },
+    Level { bits: 2, code: Code::Data(Rate::ThreeQuarters) },
+    Level { bits: 4, code: Code::Data(Rate::Half) },
+    Level { bits: 4, code: Code::Data(Rate::TwoThirds) },
+    Level { bits: 4, code: Code::Data(Rate::ThreeQuarters) },
+    Level { bits: 6, code: Code::Data(Rate::TwoThirds) },
+    Level { bits: 6, code: Code::Data(Rate::ThreeQuarters) },
 ];
 pub const TOP_LEVEL: u8 = LEVELS.len() as u8 - 1;
 
@@ -118,11 +156,10 @@ impl Burst {
 
     fn symbols(&self) -> [usize; 3] {
         let narrow = Mask::narrow().data_tones().len();
-        let coded = |level: &Level, bytes: usize| level.rate.coded_len(bytes) * level.repeat;
-        let header = coded(&LEVELS[0], HEADER_BYTES + 2).div_ceil(narrow);
-        let control = coded(&LEVELS[0], self.control.len() + 4).div_ceil(narrow);
+        let header = Code::Control.coded_len(HEADER_BYTES + 2).div_ceil(narrow);
+        let control = Code::Control.coded_len(self.control.len() + 4).div_ceil(narrow);
         let level = &LEVELS[usize::from(self.level.min(TOP_LEVEL))];
-        let bits = self.blocks.len() * coded(level, self.block_len() + 4);
+        let bits = self.blocks.len() * level.code.coded_len(self.block_len() + 4);
         let data = bits.div_ceil((self.mask.data_tones().len() * level.bits).max(1));
         [header, control, data]
     }
@@ -160,38 +197,31 @@ fn check_crc32(mut data: Vec<u8>) -> Option<Vec<u8>> {
     (tail == fec::crc32(&data).to_be_bytes()).then_some(data)
 }
 
-/// Scrambled, coded, repeated and interleaved bits for a run of codewords.
-fn coded_bits(words: &[Vec<u8>], level: &Level) -> Vec<u8> {
+/// Scrambled, coded and interleaved bits for a run of codewords.
+fn coded_bits(words: &[Vec<u8>], code: Code) -> Vec<u8> {
     let mut bits = Vec::new();
     for word in words {
         let mut scramble = Sequence::new(0x1ACF_FC1D);
         let data: Vec<u8> = word.iter().map(|&b| b ^ scramble.word() as u8).collect();
-        let coded = fec::encode(&data, level.rate);
-        for _ in 0..level.repeat {
-            bits.extend_from_slice(&coded);
-        }
+        bits.extend(code.encode(&data));
     }
     let order = fec::interleave_order(bits.len());
     order.iter().map(|&i| bits[i]).collect()
 }
 
 /// The reverse, from soft bits.
-fn decode_words(soft: &[f32], count: usize, bytes: usize, level: &Level) -> Vec<Vec<u8>> {
-    let coded = level.rate.coded_len(bytes);
-    let total = count * coded * level.repeat;
+fn decode_words(soft: &[f32], count: usize, bytes: usize, code: Code) -> Vec<Vec<u8>> {
+    let coded = code.coded_len(bytes);
+    let total = count * coded;
     let mut straight = vec![0.0; total];
     for (&at, &value) in fec::interleave_order(total).iter().zip(soft) {
         straight[at] = value;
     }
     straight
-        .chunks(coded * level.repeat)
+        .chunks(coded)
         .map(|word| {
-            let mut sum = vec![0.0; coded];
-            for copy in word.chunks(coded) {
-                sum.iter_mut().zip(copy).for_each(|(s, v)| *s += v);
-            }
             let mut scramble = Sequence::new(0x1ACF_FC1D);
-            fec::decode(&sum, bytes, level.rate).into_iter().map(|b| b ^ scramble.word() as u8).collect()
+            code.decode(word, bytes).into_iter().map(|b| b ^ scramble.word() as u8).collect()
         })
         .collect()
 }
@@ -303,7 +333,7 @@ impl Ffts {
     }
 }
 
-fn preamble_len() -> usize {
+const fn preamble_len() -> usize {
     (GUARD + 2 * N) + SYMBOL
 }
 
@@ -360,7 +390,7 @@ fn band_pass(samples: &[f32], low_hz: f32, high_hz: f32) -> Vec<f32> {
 pub fn modulate(burst: &Burst) -> Vec<f32> {
     let ffts = Ffts::new();
     let mask = if burst.blocks.is_empty() { Mask::narrow() } else { burst.mask };
-    let mut header = vec![0x01, burst.level.clamp(1, TOP_LEVEL)];
+    let mut header = vec![0x02, burst.level.clamp(1, TOP_LEVEL)];
     header.extend_from_slice(&(burst.control.len() as u16).to_be_bytes());
     header.extend_from_slice(&(burst.blocks.len() as u16).to_be_bytes());
     header.extend_from_slice(&(burst.block_len() as u16).to_be_bytes());
@@ -370,9 +400,9 @@ pub fn modulate(burst: &Burst) -> Vec<f32> {
     let blocks: Vec<Vec<u8>> = burst.blocks.iter().map(|b| with_crc32(b, burst.block_len())).collect();
     let control = with_crc32(&burst.control, burst.control.len());
     let segments = [
-        (coded_bits(&[header], &LEVELS[0]), 1, Mask::narrow()),
-        (coded_bits(&[control], &LEVELS[0]), 1, Mask::narrow()),
-        (coded_bits(&blocks, level), level.bits, mask),
+        (coded_bits(&[header], Code::Control), 1, Mask::narrow()),
+        (coded_bits(&[control], Code::Control), 1, Mask::narrow()),
+        (coded_bits(&blocks, level.code), level.bits, mask),
     ];
     let mut out = preamble(&ffts);
     let mut symbol = 0;
@@ -452,6 +482,7 @@ struct Sync {
 /// Finds bursts in received audio and decodes them.
 pub struct Receiver {
     ffts: Ffts,
+    matcher: Matcher,
     analytic: Analytic,
     buffer: Vec<C>,
     /// Next position to search.
@@ -476,10 +507,58 @@ impl Default for Receiver {
     }
 }
 
+/// Finds the known second symbol of the preamble in a stretch of audio.
+struct Matcher {
+    forward: Arc<dyn Fft<f32>>,
+    inverse: Arc<dyn Fft<f32>>,
+    /// The symbol's spectrum, conjugated.
+    template: Vec<C>,
+    power: f32,
+}
+
+/// Holds the longest stretch looked at, so that nothing wraps round.
+const MATCH: usize = 2048;
+const _: () = assert!(preamble_len() + 2 * N <= MATCH);
+
+impl Matcher {
+    fn new(ffts: &Ffts) -> Self {
+        let mut planner = FftPlanner::new();
+        let forward = planner.plan_fft_forward(MATCH);
+        let mut template = vec![C::default(); N];
+        let values = known(2, 0);
+        template[FIRST..=NARROW_LAST].copy_from_slice(&values[FIRST..=NARROW_LAST]);
+        ffts.inverse.process(&mut template);
+        let power = template.iter().map(|v| v.norm_sqr()).sum();
+        template.resize(MATCH, C::default());
+        forward.process(&mut template);
+        template.iter_mut().for_each(|v| *v = v.conj() / MATCH as f32);
+        Self { forward, inverse: planner.plan_fft_inverse(MATCH), template, power }
+    }
+
+    /// The match at every start, with the audio turned by `each` per sample.
+    fn correlate(&self, heard: &[C], each: C) -> Vec<C> {
+        let mut turned = vec![C::default(); MATCH];
+        let mut rotation = C::new(1.0, 0.0);
+        for (i, (out, v)) in turned.iter_mut().zip(heard).enumerate() {
+            *out = v * rotation;
+            rotation *= each;
+            if i % 256 == 255 {
+                rotation /= rotation.norm();
+            }
+        }
+        self.forward.process(&mut turned);
+        turned.iter_mut().zip(&self.template).for_each(|(v, t)| *v *= t);
+        self.inverse.process(&mut turned);
+        turned
+    }
+}
+
 impl Receiver {
     pub fn new() -> Self {
+        let ffts = Ffts::new();
         Self {
-            ffts: Ffts::new(),
+            matcher: Matcher::new(&ffts),
+            ffts,
             analytic: Analytic::new(),
             buffer: Vec::new(),
             at: 0,
@@ -593,30 +672,24 @@ impl Receiver {
     fn confirm(&self, at: usize, p: C) -> Option<Sync> {
         let fraction = p.arg() / std::f32::consts::TAU * SAMPLE_RATE as f32 / HALF as f32;
         let step = SAMPLE_RATE as f32 / HALF as f32;
-        let mut template = [C::default(); N];
-        let values = known(2, 0);
-        template[FIRST..=NARROW_LAST].copy_from_slice(&values[FIRST..=NARROW_LAST]);
-        self.ffts.inverse.process(&mut template);
-        let power: f32 = template.iter().map(|v| v.norm_sqr()).sum();
         // The second symbol's body starts about this far on from the plateau's start.
         let mut best = (0.0f32, 0usize, 0.0f32);
+        let first = at.saturating_sub(N);
+        let last = (at + preamble_len()).min(self.buffer.len().saturating_sub(N)).max(first);
+        let heard = &self.buffer[first..last + N];
+        let mut energy = vec![0.0f64; heard.len() + 1];
+        for (i, v) in heard.iter().enumerate() {
+            energy[i + 1] = energy[i] + f64::from(v.norm_sqr());
+        }
         for k in -2..=2 {
             let offset = fraction + k as f32 * step;
-            let turn = -std::f32::consts::TAU * offset / SAMPLE_RATE as f32;
-            let last = (at + preamble_len()).min(self.buffer.len().saturating_sub(N));
-            for start in (at.saturating_sub(N)..last).step_by(2) {
-                let mut sum = C::default();
-                let mut energy = 0.0;
-                let mut rotation = C::new(1.0, 0.0);
-                let each = C::from_polar(1.0, turn);
-                for (v, t) in self.buffer[start..start + N].iter().zip(&template) {
-                    sum += v * rotation * t.conj();
-                    energy += v.norm_sqr();
-                    rotation *= each;
-                }
-                let score = sum.norm_sqr() / (energy * power).max(1e-20);
+            let each = C::from_polar(1.0, -std::f32::consts::TAU * offset / SAMPLE_RATE as f32);
+            for (start, sum) in self.matcher.correlate(heard, each).into_iter().enumerate().take(last - first)
+            {
+                let power = (energy[start + N] - energy[start]) as f32;
+                let score = sum.norm_sqr() / (power * self.matcher.power).max(1e-20);
                 if score > best.0 {
-                    best = (score, start, offset);
+                    best = (score, first + start, offset);
                 }
             }
         }
@@ -713,7 +786,7 @@ impl Receiver {
 
     fn header(&self, sync: &Sync, symbols: usize) -> Option<Header> {
         let soft = self.demodulate(sync, 0, symbols, Mask::narrow(), 1, &mut Vec::new());
-        let word = decode_words(&soft, 1, HEADER_BYTES + 2, &LEVELS[0]).pop()?;
+        let word = decode_words(&soft, 1, HEADER_BYTES + 2, Code::Control).pop()?;
         let (body, crc) = word.split_at(HEADER_BYTES);
         let number = |at: usize| usize::from(u16::from_be_bytes([body[at], body[at + 1]]));
         let header = Header {
@@ -724,7 +797,7 @@ impl Receiver {
             mask: Mask(body[8..].try_into().ok()?),
         };
         let sound = crc == fec::crc16(body).to_be_bytes()
-            && body[0] == 0x01
+            && body[0] == 0x02
             && (1..=TOP_LEVEL).contains(&header.level)
             && header.control <= MAX_CONTROL
             && header.blocks <= MAX_BLOCKS
@@ -736,7 +809,7 @@ impl Receiver {
     fn body(&self, sync: &Sync, header: &Header, symbols: [usize; 3]) -> Heard {
         let mut quality = Vec::new();
         let soft = self.demodulate(sync, symbols[0], symbols[1], Mask::narrow(), 1, &mut quality);
-        let control = decode_words(&soft, 1, header.control + 4, &LEVELS[0]).pop().and_then(check_crc32);
+        let control = decode_words(&soft, 1, header.control + 4, Code::Control).pop().and_then(check_crc32);
         let level = &LEVELS[usize::from(header.level)];
         let blocks = if header.blocks == 0 {
             Vec::new()
@@ -749,7 +822,7 @@ impl Receiver {
                 level.bits,
                 &mut quality,
             );
-            decode_words(&soft, header.blocks, header.block_len + 4, level)
+            decode_words(&soft, header.blocks, header.block_len + 4, level.code)
                 .into_iter()
                 .map(check_crc32)
                 .collect()

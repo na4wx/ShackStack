@@ -2,8 +2,10 @@
 //! Specified in `docs/adrl-spec.md`. Nothing here keys a transmitter or
 //! opens a device; audio and time are passed in.
 
+pub mod channel;
 pub mod driver;
 pub mod fec;
+pub mod ldpc;
 pub mod message;
 pub mod modem;
 pub mod node;

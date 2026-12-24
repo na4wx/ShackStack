@@ -44,6 +44,16 @@ const ROUNDS: u32 = 4;
 const INCOMPLETE_S: f64 = 5.0 * 60.0;
 /// How long a message for everyone can still be made good for a member.
 const MISSED_S: f64 = 10.0 * 60.0;
+/// A station missing part of a message for everyone asks again after this long,
+/// this many times without getting any of it; from the third time it asks the host.
+const NEED_AGAIN_S: f64 = 60.0;
+const NEEDS: u32 = 5;
+/// How many times one station fills in what others missed of one message.
+const REPAIRS: u32 = 10;
+/// Messages for everyone kept in case part of one has to be sent again.
+const KEPT: usize = 12;
+/// A message that fits a transfer this long goes without asking for a turn.
+const QUICK_S: f64 = 3.5;
 /// Longest data transfer in one turn.
 pub const GRANT_HF_S: f64 = 20.0;
 pub const GRANT_FM_S: f64 = 30.0;
@@ -114,6 +124,8 @@ pub enum Role {
     Host,
     /// The net is full or cannot be reached; receiving only for now.
     Listening,
+    /// Receiving only, because the operator chose that.
+    Watching,
 }
 
 #[derive(Debug, Clone)]
@@ -138,7 +150,10 @@ struct Member {
 
 #[derive(Debug, Clone, Default)]
 struct Link {
+    /// How well we hear them.
     snr_db: Option<f32>,
+    /// The speed they say they can copy from us.
+    told: Option<u8>,
     /// Adjustment learnt from what arrived.
     offset: i8,
     tones: Option<Mask>,
@@ -163,6 +178,8 @@ enum State {
         retry: f64,
         full: bool,
     },
+    /// Never transmits.
+    Watching,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -176,6 +193,7 @@ enum Tag {
     Report,
     Grant,
     Ack(String, u16),
+    Need(String, u16),
     Check,
     Heard,
     Leave,
@@ -215,9 +233,14 @@ struct Job {
     relay: bool,
     /// Who to tell what became of a passed-on message.
     report_to: Option<u8>,
+    /// How many times missing blocks have been sent again to everyone.
+    repairs: u32,
 }
 
 impl Job {
+    fn everyone(&self) -> bool {
+        self.hop == ALL
+    }
     fn ready(&self) -> bool {
         self.wait_until.is_none() && self.held_until.is_none() && self.done.iter().any(|d| !d)
     }
@@ -238,11 +261,23 @@ struct Incoming {
     answered: bool,
     /// Tones that arrived well in the latest transfer, to tell the sender.
     tones: Mask,
+    /// Who sent the latest transfer, and when to ask them for what is missing.
+    source: u8,
+    source_call: String,
+    ask_at: f64,
+    asked: u32,
 }
 
 impl Incoming {
     fn complete(&self) -> bool {
         self.blocks.iter().all(Option::is_some)
+    }
+    /// As for [`Incoming::received`], but covering every block after the first
+    /// missing one, so that the rest are known to be missing.
+    fn missing(&self) -> (u16, Vec<u8>) {
+        let (base, mut have) = self.received();
+        have.resize((self.blocks.len() - usize::from(base)).div_ceil(8).min(ACK_BITMAP), 0);
+        (base, have)
     }
     /// How many blocks from the start have arrived, then which of those after.
     fn received(&self) -> (u16, Vec<u8>) {
@@ -307,6 +342,18 @@ pub struct Node {
     granted_until: f64,
     requested_at: Option<f64>,
     turn_until: f64,
+    /// The data waiting to go is short enough to need no turn.
+    unasked: bool,
+    /// Who we, as host, last gave a turn.
+    granted_to: u8,
+    /// Our messages for everyone, and those we passed on, already sent.
+    kept: Vec<Job>,
+    /// The latest message for everyone that we have whole.
+    latest: Option<(String, u16, f64)>,
+    /// Messages for everyone the host has and we never heard, with how often
+    /// we asked. `None` until the first heartbeat after joining, so that what
+    /// was sent before is not asked for.
+    wanted: Option<Vec<(String, u16, u32)>>,
     last_report: f64,
     reported_hears: u16,
     /// A station granted a turn, not yet heard.
@@ -358,6 +405,11 @@ impl Node {
             granted_until: 0.0,
             requested_at: None,
             turn_until: 0.0,
+            unasked: false,
+            granted_to: 0,
+            kept: Vec::new(),
+            latest: None,
+            wanted: None,
             last_report: f64::MIN,
             reported_hears: 0,
             expected: None,
@@ -379,6 +431,7 @@ impl Node {
             State::Member => Role::Member,
             State::Host => Role::Host,
             State::Listening { .. } => Role::Listening,
+            State::Watching => Role::Watching,
         }
     }
 
@@ -442,6 +495,12 @@ impl Node {
         }
     }
 
+    /// Follows what is sent and never transmits.
+    pub fn watch(&mut self) {
+        self.halt();
+        self.state = State::Watching;
+    }
+
     /// Switches off politely: says goodbye, then nothing more.
     pub fn stop(&mut self) {
         self.leave();
@@ -469,6 +528,9 @@ impl Node {
     pub fn send(&mut self, now: f64, to: Option<&str>, content: &Content) -> Result<u16, String> {
         if matches!(self.state, State::Off) {
             return Err("The net is switched off.".into());
+        }
+        if matches!(self.state, State::Watching) {
+            return Err("You are only listening. Switch the net on to send.".into());
         }
         let (to, hop) = match to {
             None => (String::new(), ALL),
@@ -503,6 +565,7 @@ impl Node {
             created: now,
             relay: false,
             report_to: None,
+            repairs: 0,
         });
         self.events.push(Event::Delivery { number, state: Delivery::Waiting });
         Ok(number)
@@ -555,6 +618,7 @@ impl Node {
         self.watches.clear();
         self.check_until = None;
         self.requested_at = None;
+        self.wanted = None;
         self.queue.retain(|p| p.tag == Tag::Leave);
         let wait = LISTEN_S + self.random(0.0, 4.0);
         self.searched_since = now;
@@ -607,7 +671,7 @@ impl Node {
         self.succession = std::array::from_fn(|i| willing.get(i).map_or(0, |w| w.2));
     }
 
-    fn heartbeat(&mut self) -> Frame {
+    fn heartbeat(&mut self, now: f64) -> Frame {
         self.choose_successors();
         let bit = |a: u8| 1u16 << (a - 1);
         let mut h = Heartbeat {
@@ -616,6 +680,7 @@ impl Node {
             succession: self.succession,
             listed: 0,
             calls: Vec::new(),
+            latest: self.latest.as_ref().filter(|l| now - l.2 < MISSED_S).map(|l| (l.0.clone(), l.1)),
         };
         // As many callsigns as keep the heartbeat short; the rest go next time.
         let addresses: Vec<u8> = self.members.keys().copied().collect();
@@ -672,6 +737,10 @@ impl Node {
         if frame.net != 0 {
             self.heard_net = now;
         }
+        if matches!(self.state, State::Watching) {
+            self.watched(now, &frame, heard);
+            return;
+        }
         let ours = self.net != 0 && frame.net == self.net;
         if ours && frame.source != 0 {
             self.heard.insert(frame.source, now);
@@ -688,7 +757,10 @@ impl Node {
         match &frame.body {
             Body::Call { .. } => self.on_call(now, &frame, heard.snr_db),
             Body::Heartbeat(h) => self.on_heartbeat(now, &frame, h),
-            Body::Net { hears_host, can_relay, .. } => {
+            Body::Net { hears_host, can_relay, heard_db } => {
+                if frame.dest == self.address {
+                    self.tell(&frame, level_for_snr(f32::from(*heard_db)));
+                }
                 if *hears_host && *can_relay {
                     // One answer is enough.
                     self.cancel(&Tag::Answer);
@@ -704,7 +776,12 @@ impl Node {
                 self.cancel(&Tag::Answer);
                 self.on_join(now, &frame, *willing)
             }
-            Body::Welcome { call, address } => self.on_welcome(now, &frame, call, *address),
+            Body::Welcome { call, address, level } => {
+                if *call == self.config.call {
+                    self.tell(&frame, *level);
+                }
+                self.on_welcome(now, &frame, call, *address)
+            }
             Body::Full { call } => {
                 if *call == self.config.call {
                     self.events.push(Event::Notice("The net is full. Listening.".into()));
@@ -714,18 +791,36 @@ impl Node {
                     self.forward(now + 0.5, &frame);
                 }
             }
-            Body::Data { author, to, number, total } => {
-                self.on_data(now, &frame, (author.clone(), *number), to, usize::from(*total), heard)
+            Body::Data { author, to, number, total, left } => {
+                let size = (usize::from(*total), usize::from(*left));
+                self.on_data(now, &frame, (author.clone(), *number), to, size, heard)
             }
             _ if !ours => {}
             Body::Request { bytes } => self.on_request(now, &frame, *bytes),
             Body::Grant { holder, seconds } => self.on_grant(now, &frame, *holder, f64::from(*seconds)),
-            Body::Ack { author, number, stage, base, have, tones } => {
+            Body::Ack { author, number, stage, base, have, tones, level } => {
                 let received = (usize::from(*base), have.as_slice());
+                if frame.dest == self.address {
+                    self.tell(&frame, *level);
+                }
                 self.on_ack(now, &frame, (author.clone(), *number), *stage, received, Mask(*tones))
             }
-            Body::Report { hears, missed, willing } => {
+            Body::Need { author, number, base, have, tones, level } => {
+                let key = (author.clone(), *number);
+                self.on_need(now, &frame, &key, (usize::from(*base), have), Mask(*tones), *level)
+            }
+            Body::Report { hears, missed, willing, levels } => {
                 let (from, _) = frame.from();
+                // The report is for the host, but everyone learns from it.
+                let mine = 1u16.checked_shl(u32::from(self.address).wrapping_sub(1)).unwrap_or(0);
+                if hears & mine != 0 {
+                    let before = (hears & (mine - 1)).count_ones() as usize;
+                    let level = levels.get(before).copied().unwrap_or(0);
+                    let call = frame.from().1.to_string();
+                    if level > 0 {
+                        self.links.entry(call).or_default().told = Some(level.min(TOP_LEVEL));
+                    }
+                }
                 if let Some(m) = self.members.get_mut(&from) {
                     m.hears = *hears;
                     m.willing = *willing;
@@ -759,6 +854,59 @@ impl Node {
                 }
             }
             Body::Leave { successor, merge } => self.on_leave(now, &frame, *successor, *merge),
+        }
+    }
+
+    /// A station says which speed it can copy from us. Passed on for another,
+    /// it would describe a different path.
+    fn tell(&mut self, frame: &Frame, level: u8) {
+        if frame.origin.is_none() && level > 0 {
+            self.links.entry(frame.call.clone()).or_default().told = Some(level.min(TOP_LEVEL));
+        }
+    }
+
+    /// The speed a station should use to us, for telling it.
+    fn copies(&self, call: &str) -> u8 {
+        self.links.get(call).and_then(|l| l.snr_db).map_or(0, level_for_snr)
+    }
+
+    /// What a station that only listens makes of a frame.
+    fn watched(&mut self, now: f64, frame: &Frame, heard: &Heard) {
+        match &frame.body {
+            Body::Heartbeat(h) if frame.origin.is_none() => {
+                if frame.net != self.net {
+                    self.members.clear();
+                    self.net = frame.net;
+                }
+                (self.host, self.last_host) = (frame.source, now);
+                self.list_members(h);
+            }
+            Body::Data { author, to, number, total, left } => {
+                let size = (usize::from(*total), usize::from(*left));
+                self.on_data(now, frame, (author.clone(), *number), to, size, heard)
+            }
+            Body::Leave { .. } if frame.net == self.net => {
+                self.members.remove(&frame.from().0);
+            }
+            _ => {}
+        }
+    }
+
+    /// Takes the member list from a heartbeat.
+    fn list_members(&mut self, h: &Heartbeat) {
+        let mut calls = h.calls.iter();
+        for i in 0..MAX_MEMBERS {
+            let (address, bit) = (i as u8 + 1, 1u16 << i);
+            let call = (h.listed & bit != 0).then(|| calls.next()).flatten();
+            if h.members & bit == 0 {
+                self.members.remove(&address);
+                continue;
+            }
+            let member = self.members.entry(address).or_default();
+            member.sponsored = h.sponsored & bit != 0;
+            if let Some(call) = call {
+                member.call = call.clone();
+            }
         }
     }
 
@@ -838,25 +986,15 @@ impl Node {
         self.check_until = None;
         self.cancel(&Tag::Check);
         self.succession = h.succession;
-        let mut calls = h.calls.iter();
-        for i in 0..MAX_MEMBERS {
-            let (address, bit) = (i as u8 + 1, 1u16 << i);
-            let call = (h.listed & bit != 0).then(|| calls.next()).flatten();
-            if h.members & bit == 0 {
-                self.members.remove(&address);
-                continue;
-            }
-            let member = self.members.entry(address).or_default();
-            member.sponsored = h.sponsored & bit != 0;
-            if let Some(call) = call {
-                member.call = call.clone();
-            }
-        }
+        self.list_members(h);
         let mine = self.members.get(&self.address);
         if mine.is_none_or(|m| !m.call.is_empty() && m.call != self.config.call) {
             let via = self.via.and_then(|a| self.members.get(&a).map(|m| (a, m.call.clone())));
             self.join(now, frame.net, via, host);
             return;
+        }
+        if self.via.is_none() {
+            self.missed_one(now, h);
         }
         // A go-between passes it on.
         if !self.sponsoring.is_empty() && !relayed {
@@ -864,6 +1002,98 @@ impl Node {
                 .retain(|a, _| h.members & (1 << (*a - 1)) != 0 && h.sponsored & (1 << (*a - 1)) != 0);
             if !self.sponsoring.is_empty() {
                 self.forward(now + 0.5, frame);
+            }
+        }
+        self.ask_for_turn(now);
+    }
+
+    /// Asks for the host's latest message for everyone if we never heard it.
+    fn missed_one(&mut self, now: f64, h: &Heartbeat) {
+        let first = self.wanted.is_none();
+        let wanted = self.wanted.get_or_insert_with(Vec::new);
+        let Some((author, number)) = &h.latest else { return };
+        let key = (author.clone(), *number);
+        if *author == self.config.call || self.inbox.contains_key(&key) {
+            return;
+        }
+        let at = wanted.iter().position(|w| (&w.0, w.1) == (author, *number)).unwrap_or_else(|| {
+            if wanted.len() >= INBOX {
+                wanted.remove(0);
+            }
+            // What was sent before we joined is left alone.
+            wanted.push((author.clone(), *number, if first { NEEDS } else { 0 }));
+            wanted.len() - 1
+        });
+        if wanted[at].2 >= NEEDS {
+            return;
+        }
+        wanted[at].2 += 1;
+        let at = now + self.slot();
+        self.ask_missing(at, &key, self.host, (0, Vec::new()), Mask::wide());
+    }
+
+    fn ask_missing(&mut self, at: f64, key: &(String, u16), of: u8, have: (u16, Vec<u8>), tones: Mask) {
+        let level = self.members.get(&of).map_or(0, |m| self.copies(&m.call));
+        let (base, have) = have;
+        let body = Body::Need { author: key.0.clone(), number: key.1, base, have, tones: tones.0, level };
+        let frame = self.frame(of, body);
+        self.push(at, Tag::Need(key.0.clone(), key.1), Some(frame));
+    }
+
+    /// Another station misses part of a message for everyone.
+    fn on_need(
+        &mut self,
+        now: f64,
+        frame: &Frame,
+        key: &(String, u16),
+        (base, have): (usize, &[u8]),
+        tones: Mask,
+        level: u8,
+    ) {
+        let missing = |i: usize| {
+            i >= base
+                && (have.is_empty()
+                    || have.get((i - base) / 8).is_some_and(|b| b & (1 << ((i - base) % 8)) == 0))
+        };
+        if frame.dest != self.address {
+            // If that covers what we miss, one question is enough.
+            if let Some(entry) = self.inbox.get_mut(key) {
+                if entry.blocks.iter().enumerate().all(|(i, b)| b.is_some() || missing(i)) {
+                    entry.ask_at = now + NEED_AGAIN_S;
+                    self.cancel(&Tag::Need(key.0.clone(), key.1));
+                }
+            } else {
+                self.cancel(&Tag::Need(key.0.clone(), key.1));
+            }
+            return;
+        }
+        self.window = now;
+        self.tell(frame, level);
+        if frame.origin.is_none() {
+            self.links.entry(frame.call.clone()).or_default().tones = Some(tones);
+        }
+        let same = |j: &Job| j.everyone() && j.author == key.0 && j.number == key.1;
+        if let Some(job) = self.outbox.iter_mut().find(|j| same(j)) {
+            // Still going out: add what this station lost.
+            job.done.iter_mut().enumerate().filter(|(i, _)| missing(*i)).for_each(|(_, d)| *d = false);
+        } else if let Some(at) = self.kept.iter().position(same) {
+            if self.kept[at].repairs >= REPAIRS {
+                return;
+            }
+            let mut job = self.kept.remove(at);
+            job.repairs += 1;
+            job.rounds = 0;
+            job.touched = now;
+            job.done.iter_mut().enumerate().filter(|(i, _)| missing(*i)).for_each(|(_, d)| *d = false);
+            job.short = job.done.iter().filter(|d| !**d).count() <= 8;
+            self.outbox.push(job);
+        } else if self.inbox.get(key).is_some_and(|e| e.to.is_empty()) {
+            // Not ours, but we have it.
+            let before = self.outbox.len();
+            self.pass_on(now, key, ALL, None);
+            if let Some(job) = self.outbox.get_mut(before) {
+                job.done.iter_mut().enumerate().for_each(|(i, d)| *d = !missing(i));
+                job.repairs = 1;
             }
         }
         self.ask_for_turn(now);
@@ -924,7 +1154,8 @@ impl Node {
             if member.joined == 0.0 {
                 member.joined = now;
             }
-            let reply = self.frame(back, Body::Welcome { call: newcomer.clone(), address });
+            let level = if sponsored { 0 } else { self.copies(&newcomer) };
+            let reply = self.frame(back, Body::Welcome { call: newcomer.clone(), address, level });
             self.push(now + 1.0, Tag::Welcome(newcomer), Some(reply));
         } else if matches!(self.state, State::Member)
             && frame.dest == self.address
@@ -962,6 +1193,7 @@ impl Node {
             self.cancel(&Tag::Join);
             self.last_report = f64::MIN;
             self.reported_hears = 0;
+            self.wanted = None;
             self.window = now;
             self.events.push(Event::Notice("Joined the net.".into()));
         } else if self.sponsoring_wait.remove(call) && frame.dest == self.address && frame.net == self.net {
@@ -999,6 +1231,7 @@ impl Node {
             self.requested_at = None;
             self.turn_until = now + seconds;
             self.quiet_until = 0.0;
+            self.unasked = false;
             self.push(now + 0.5, Tag::Data, None);
             return;
         }
@@ -1100,7 +1333,7 @@ impl Node {
         frame: &Frame,
         key: (String, u16),
         to: &str,
-        total: usize,
+        (total, left): (usize, usize),
         heard: &Heard,
     ) {
         let ours = frame.net == self.net && self.net != 0;
@@ -1111,6 +1344,7 @@ impl Node {
             self.quiet_until = 0.0;
             self.granted_until = now;
         }
+        let granted = ours && std::mem::take(&mut self.granted_to) == frame.source;
         let for_me = to.is_empty() || to == self.config.call;
         if total == 0 || total > crate::modem::MAX_BLOCKS || key.0 == self.config.call {
             return;
@@ -1128,6 +1362,10 @@ impl Node {
             relaying: BTreeSet::new(),
             answered: false,
             tones: Mask::wide(),
+            source: frame.source,
+            source_call: frame.call.clone(),
+            ask_at: f64::MAX,
+            asked: 0,
         });
         if entry.blocks.len() != total || entry.to != to {
             return;
@@ -1135,6 +1373,9 @@ impl Node {
         if !heard.blocks.is_empty() {
             entry.tones = heard.tones;
         }
+        (entry.source, entry.source_call) = (frame.source, frame.call.clone());
+        // With more to come there is no hurry to ask for what is missing.
+        entry.ask_at = if left == 0 { now } else { now + NEED_AGAIN_S };
         for block in heard.blocks.iter().flatten() {
             if block.len() < 2 {
                 continue;
@@ -1142,10 +1383,17 @@ impl Node {
             let index = usize::from(u16::from_be_bytes([block[0], block[1]]));
             if index < total && entry.blocks[index].is_none() {
                 entry.blocks[index] = Some(block[2..].to_vec());
+                entry.asked = 0;
                 entry.last = now;
             }
         }
         let have = entry.blocks.iter().filter(|b| b.is_some()).count();
+        if to.is_empty()
+            && entry.complete()
+            && self.latest.as_ref().is_none_or(|l| (&l.0, l.1) != (&key.0, key.1))
+        {
+            self.latest = Some((key.0.clone(), key.1, now));
+        }
         if for_me && !entry.shown {
             if entry.complete() {
                 let blocks: Vec<Vec<u8>> = entry.blocks.iter().flatten().cloned().collect();
@@ -1171,21 +1419,29 @@ impl Node {
         if !ours || !matches!(self.state, State::Member | State::Host) {
             return;
         }
-        self.relay_data(now, frame, &key);
+        self.relay_data(now, frame, &key, granted);
         self.ask_for_turn(now);
     }
 
     /// Delivery marks for a transfer, and arranging to pass it on.
-    fn relay_data(&mut self, now: f64, frame: &Frame, key: &(String, u16)) {
+    fn relay_data(&mut self, now: f64, frame: &Frame, key: &(String, u16), granted: bool) {
         let Some(entry) = self.inbox.get(key) else { return };
         let complete = entry.complete();
         let author_address = self.members.iter().find(|(_, m)| m.call == key.0).map_or(0, |(&a, _)| a);
         let from_sponsored = frame.origin.is_none() && self.sponsoring.contains_key(&frame.source);
         if frame.dest == ALL {
+            let host = matches!(self.state, State::Host);
+            // Sent without asking, so it may have collided: say what came through.
+            if host && frame.source != 0 && !granted {
+                let stage = if complete { Stage::Held } else { Stage::Partial };
+                self.mark(now + 0.5, key, frame.source, stage, None);
+                if let Some(entry) = self.inbox.get_mut(key) {
+                    entry.ask_at = now + NEED_AGAIN_S;
+                }
+            }
             if !complete || self.config.repeater {
                 return;
             }
-            let host = matches!(self.state, State::Host);
             if host {
                 let bit = if frame.source == 0 { 0 } else { 1u16 << (frame.source - 1) };
                 let needed = self.members.iter().any(|(&a, m)| {
@@ -1259,8 +1515,9 @@ impl Node {
     fn mark(&mut self, at: f64, key: &(String, u16), dest: u8, stage: Stage, origin: Option<(u8, String)>) {
         let Some(entry) = self.inbox.get(key) else { return };
         let (base, have) = entry.received();
-        let body =
-            Body::Ack { author: key.0.clone(), number: key.1, stage, base, have, tones: entry.tones.0 };
+        let level = self.copies(&entry.source_call);
+        let tones = entry.tones.0;
+        let body = Body::Ack { author: key.0.clone(), number: key.1, stage, base, have, tones, level };
         let mut frame = self.frame(dest, body);
         frame.origin = origin;
         self.push(at, Tag::Ack(key.0.clone(), key.1), Some(frame));
@@ -1293,6 +1550,7 @@ impl Node {
             created: now,
             relay: true,
             report_to,
+            repairs: 0,
         });
     }
 
@@ -1344,7 +1602,7 @@ impl Node {
             j.author == key.0
                 && j.number == key.1
                 // A relaying station may answer in the addressee's place.
-                && (j.hop == frame.from().0 || j.hop == frame.source || stage == Stage::Held)
+                && (j.hop == frame.from().0 || j.hop == frame.source || j.everyone() || stage == Stage::Held)
         });
         let Some(index) = found else {
             self.pass_up(now, frame);
@@ -1382,6 +1640,8 @@ impl Node {
             }
         }
         match stage {
+            // The host has it, and sees to those who do not.
+            Stage::Held | Stage::Delivered if self.outbox[index].everyone() => self.sent_to_all(now, index),
             Stage::Delivered => self.finish_job(now, index, Delivery::Delivered),
             Stage::Failed => self.finish_job(now, index, Delivery::Failed),
             Stage::Held if !relay => {
@@ -1401,8 +1661,30 @@ impl Node {
         self.ask_for_turn(now);
     }
 
+    /// A message for everyone has gone out whole. It is kept for a while, for
+    /// stations that missed some of it.
+    fn sent_to_all(&mut self, now: f64, index: usize) {
+        let mut job = self.outbox.remove(index);
+        if !job.relay && job.repairs == 0 {
+            self.events.push(Event::Delivery { number: job.number, state: Delivery::Sent });
+        }
+        if job.repairs == 0 {
+            self.latest = Some((job.author.clone(), job.number, now));
+        }
+        job.done.iter_mut().for_each(|d| *d = true);
+        job.flight.clear();
+        job.wait_until = None;
+        self.kept.push(job);
+        if self.kept.len() > KEPT {
+            self.kept.remove(0);
+        }
+    }
+
     fn finish_job(&mut self, now: f64, index: usize, state: Delivery) {
         let job = self.outbox.remove(index);
+        if job.everyone() && job.repairs > 0 {
+            return;
+        }
         if !job.relay {
             self.events.push(Event::Delivery { number: job.number, state });
         } else if let Some(author) = job.report_to.filter(|_| job.hop != ALL) {
@@ -1431,6 +1713,12 @@ impl Node {
             return;
         }
         let at = if in_window { self.window.max(now) + self.slot() } else { now + self.random(0.0, 3.0) };
+        // Asking for a turn takes as long as a short message does.
+        if self.via.is_none() && self.next_job().is_some_and(|i| self.quick(&self.outbox[i])) {
+            self.unasked = true;
+            self.push(at, Tag::Data, None);
+            return;
+        }
         let short = self.outbox.iter().any(|j| j.ready() && j.short);
         let bytes = if short { waiting.min(512) } else { waiting.max(2048) };
         let frame = self.frame(self.host, Body::Request { bytes });
@@ -1441,7 +1729,8 @@ impl Node {
     fn speed(&self, hop: u8) -> (u8, Mask) {
         let one = |address: u8| {
             let link = self.members.get(&address).and_then(|m| self.links.get(&m.call));
-            let base = link.and_then(|l| l.snr_db).map_or(1, level_for_snr);
+            // What they say they copy; until they have, what we copy from them.
+            let base = link.and_then(|l| l.told.or_else(|| l.snr_db.map(level_for_snr))).unwrap_or(1);
             let offset = link.map_or(0, |l| l.offset);
             let level = (base as i8 + offset).clamp(1, TOP_LEVEL as i8) as u8;
             let full = if self.config.wide { Mask::wide() } else { Mask::narrow() };
@@ -1465,11 +1754,9 @@ impl Node {
         (if any { level } else { 1 }, if mask.usable() { mask } else { Mask::narrow() })
     }
 
-    /// Puts the next transfer together.
-    fn transfer(&mut self, now: f64, seconds: f64) -> Option<Burst> {
-        // Short messages first, then in the order they were written.
-        let index = self
-            .outbox
+    /// Which message goes next: short ones first, then in the order written.
+    fn next_job(&self) -> Option<usize> {
+        self.outbox
             .iter()
             .enumerate()
             .filter(|(_, j)| j.ready())
@@ -1477,27 +1764,35 @@ impl Node {
                 (!a.1.short, a.1.created)
                     .partial_cmp(&(!b.1.short, b.1.created))
                     .unwrap_or(std::cmp::Ordering::Equal)
-            })?
-            .0;
-        // Addresses change when a station joins afresh.
-        let job = &mut self.outbox[index];
-        if job.hop != ALL {
-            if let Some((&address, _)) = self.members.iter().find(|(_, m)| m.call == job.hop_call) {
-                job.hop = address;
-            }
+            })
+            .map(|j| j.0)
+    }
+
+    /// Short enough to send without a turn, and not yet tried that way.
+    fn quick(&self, job: &Job) -> bool {
+        let left = job.done.iter().filter(|d| !**d).count();
+        job.rounds == 0 && self.compose(job, QUICK_S).1.len() == left && {
+            self.compose(job, QUICK_S).0.seconds() <= QUICK_S
         }
-        let job = &self.outbox[index];
+    }
+
+    /// As much of a message as fits, and which blocks those are.
+    fn compose(&self, job: &Job, seconds: f64) -> (Burst, Vec<usize>) {
         let (level, mask) = self.speed(job.hop);
-        let body = Body::Data {
+        // What did not get through goes slower the next time.
+        let level = level.saturating_sub(job.repairs.min(3) as u8).max(1);
+        let waiting: Vec<usize> = (0..job.blocks.len()).filter(|&i| !job.done[i]).collect();
+        let body = |left: usize| Body::Data {
             author: job.author.clone(),
             to: job.to.clone(),
             number: job.number,
             total: job.blocks.len() as u16,
+            left: left as u16,
         };
-        let control = self.frame(job.hop, body).encode();
+        let control = self.frame(job.hop, body(0)).encode();
         let mut burst = Burst { control, level, mask, blocks: Vec::new() };
         let mut flight = Vec::new();
-        for i in (0..job.blocks.len()).filter(|&i| !job.done[i]) {
+        for &i in &waiting {
             let mut block = (i as u16).to_be_bytes().to_vec();
             block.extend_from_slice(&job.blocks[i]);
             burst.blocks.push(block);
@@ -1507,27 +1802,37 @@ impl Node {
             }
             flight.push(i);
         }
+        burst.control = self.frame(job.hop, body(waiting.len() - flight.len())).encode();
+        (burst, flight)
+    }
+
+    /// Puts the next transfer together. One sent without a turn is confirmed
+    /// even when it is for everyone, because it may have collided.
+    fn transfer(&mut self, now: f64, seconds: f64, confirmed: bool) -> Option<Burst> {
+        let index = self.next_job()?;
+        // Addresses change when a station joins afresh.
+        let job = &mut self.outbox[index];
+        if !job.everyone() {
+            if let Some((&address, _)) = self.members.iter().find(|(_, m)| m.call == job.hop_call) {
+                job.hop = address;
+            }
+        }
+        let (burst, flight) = self.compose(&self.outbox[index], seconds);
         let ends = now + burst.seconds();
         let job = &mut self.outbox[index];
-        let number = job.number;
-        let relay = job.relay;
-        if job.hop == ALL {
+        let (number, tell) = (job.number, !job.relay && job.repairs == 0);
+        if tell {
+            self.events.push(Event::Delivery { number, state: Delivery::Sending });
+        }
+        if job.everyone() && !confirmed {
             flight.iter().for_each(|&i| job.done[i] = true);
             job.touched = now;
-            let finished = job.done.iter().all(|d| *d);
-            if finished {
-                self.outbox.remove(index);
-            }
-            if !relay {
-                let state = if finished { Delivery::Sent } else { Delivery::Sending };
-                self.events.push(Event::Delivery { number, state });
+            if job.done.iter().all(|d| *d) {
+                self.sent_to_all(now, index);
             }
         } else {
             job.flight = flight;
             job.wait_until = Some(ends + ACK_WAIT_S);
-            if !relay {
-                self.events.push(Event::Delivery { number, state: Delivery::Sending });
-            }
         }
         Some(burst)
     }
@@ -1592,6 +1897,8 @@ impl Node {
                 self.mark(now, &watch.key, watch.author_address, Stage::Partial, None);
             }
         }
+        self.ask_for_missing(now);
+        self.kept.retain(|j| now - j.touched < MISSED_S);
         for (key, entry) in &mut self.inbox {
             let for_me = entry.to.is_empty() || entry.to == self.config.call;
             if for_me && !entry.shown && !entry.gave_up && now - entry.last > INCOMPLETE_S {
@@ -1605,7 +1912,7 @@ impl Node {
             }
         }
         match &mut self.state {
-            State::Off => {}
+            State::Off | State::Watching => {}
             State::Listening { retry, .. } => {
                 if now >= *retry {
                     self.search(now);
@@ -1671,6 +1978,37 @@ impl Node {
         }
     }
 
+    /// Messages for everyone that arrived with holes.
+    fn ask_for_missing(&mut self, now: f64) {
+        if !matches!(self.state, State::Member | State::Host) || now < self.quiet_until {
+            return;
+        }
+        let due: Vec<(String, u16)> = self
+            .inbox
+            .iter()
+            .filter(|(_, e)| {
+                e.to.is_empty() && !e.complete() && !e.gave_up && e.asked < NEEDS && now >= e.ask_at
+            })
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in due {
+            let at = self.window.max(now) + self.slot();
+            let (host, me) = (self.host, self.address);
+            let known = |a: u8, call: &str| self.members.get(&a).is_some_and(|m| m.call == call);
+            let Some(entry) = self.inbox.get(&key) else { continue };
+            let of =
+                if known(entry.source, &entry.source_call) && entry.asked < 2 { entry.source } else { host };
+            let (have, tones) = (entry.missing(), entry.tones);
+            if let Some(entry) = self.inbox.get_mut(&key) {
+                entry.asked += 1;
+                entry.ask_at = now + NEED_AGAIN_S;
+            }
+            if of != me && of != 0 {
+                self.ask_missing(at, &key, of, have, tones);
+            }
+        }
+    }
+
     fn check(&mut self, now: f64) {
         self.checks += 1;
         let wait = self.random(0.0, 4.0);
@@ -1727,7 +2065,11 @@ impl Node {
             let spread = if self.missed != 0 { 4.0 } else { 20.0 };
             let at = self.window.max(now) + self.slot() + self.random(0.0, spread);
             let missed = std::mem::take(&mut self.missed);
-            let body = Body::Report { hears, missed, willing: self.config.may_host };
+            let levels = (1..=MAX_MEMBERS as u8)
+                .filter(|a| hears & (1 << (a - 1)) != 0)
+                .map(|a| self.members.get(&a).map_or(0, |m| self.copies(&m.call)))
+                .collect();
+            let body = Body::Report { hears, missed, willing: self.config.may_host, levels };
             let frame = self.frame(self.host, body);
             self.push(at, Tag::Report, Some(frame));
         }
@@ -1777,11 +2119,13 @@ impl Node {
         match (own, asked) {
             (Some(own), asked) if asked.is_none_or(|a| own <= a.0) => {
                 self.turn_until = now + self.grant_limit();
+                self.unasked = false;
                 self.push(now, Tag::Data, None);
             }
             (_, Some((_, index))) => {
                 let (holder, _, _) = self.requests.remove(index);
                 let seconds = self.grant_limit();
+                self.granted_to = holder;
                 let frame = self.frame(ALL, Body::Grant { holder, seconds: seconds as u8 });
                 self.push(now, Tag::Grant, Some(frame));
             }
@@ -1796,7 +2140,7 @@ impl Node {
             self.last_activity = now;
         }
         self.tick(now);
-        if now < self.sending_until {
+        if now < self.sending_until || matches!(self.state, State::Watching) {
             return None;
         }
         if busy {
@@ -1834,12 +2178,13 @@ impl Node {
                 self.last_heartbeat = now;
                 // Never quite regular: two hosts in step would collide for ever.
                 self.next_heartbeat = now + HEARTBEAT_S - self.random(0.0, 6.0);
-                Burst::control(self.heartbeat().encode())
+                Burst::control(self.heartbeat(now).encode())
             }
             (Tag::Data, _) => {
-                let seconds = (self.turn_until - now).min(self.grant_limit());
+                let unasked = std::mem::take(&mut self.unasked);
+                let turn = (self.turn_until - now).min(self.grant_limit());
                 self.turn_until = 0.0;
-                self.transfer(now, seconds)?
+                self.transfer(now, if unasked { QUICK_S } else { turn }, unasked)?
             }
             (_, Some(mut frame)) => {
                 if matches!(pending.tag, Tag::Request) {
@@ -1880,6 +2225,6 @@ impl Node {
 /// The level to start at for a signal quality as the modem reports it. Its
 /// estimate levels off near 22 dB, so the fastest is reached only by stepping up.
 pub fn level_for_snr(snr_db: f32) -> u8 {
-    const NEEDS: [f32; 6] = [10.0, 14.0, 17.0, 20.0, 21.7, 23.0];
+    const NEEDS: [f32; 7] = [7.0, 11.0, 12.5, 15.5, 17.0, 20.0, 21.5];
     1 + NEEDS.iter().filter(|&&n| snr_db >= n).count() as u8
 }

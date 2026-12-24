@@ -15,7 +15,7 @@ const RATE: u32 = 12_000;
 const NET: &str = "shackstack.mode.adrl";
 
 fn settings() -> NetSettings {
-    NetSettings { license: "extra".into(), host: true, relay: true, repeater: false }
+    NetSettings { license: "extra".into(), host: true, relay: true, repeater: false, listen: false }
 }
 
 fn words(text: &str) -> NetContent {
@@ -74,6 +74,11 @@ impl Air {
         self.sim.snap().operating.net.expect("the net mode is selected")
     }
 
+    fn messages(&mut self, all: bool) -> Vec<NetMessage> {
+        let Reply::NetMessages(list) = self.sim.run(Command::ListNetMessages { all }) else { panic!() };
+        list
+    }
+
     fn until(&mut self, what: &str, seconds: f64, mut done: impl FnMut(&mut Self) -> bool) {
         for tick in 0..(seconds * f64::from(RATE) / TICK as f64) as usize {
             self.tick();
@@ -115,17 +120,16 @@ fn joins_a_net_chats_both_ways_and_stops_at_once() {
 
     air.sim.run(Command::NetSend { to: None, content: words("HELLO FROM THE ENGINE") });
     air.until("the group message arrives", 120.0, |a| {
-        let status = a.other.status(a.sim.now());
-        status.messages.iter().any(|m| m.text == "HELLO FROM THE ENGINE" && m.state == "received")
+        let theirs = a.other.messages();
+        theirs.iter().any(|m| m.text == "HELLO FROM THE ENGINE" && m.state == "received")
     });
 
     let now = air.sim.now();
     air.other.send(now, Some("N0AAA"), words("and hello back")).unwrap();
     air.until("the reply arrives and is confirmed", 240.0, |a| {
-        let mine = a.net();
-        let theirs = a.other.status(a.sim.now());
-        mine.messages.iter().any(|m| m.text == "and hello back")
-            && theirs.messages.iter().any(|m| m.outgoing && m.state == "delivered")
+        let (mine, theirs) = (a.messages(false), a.other.messages());
+        mine.iter().any(|m| m.text == "and hello back")
+            && theirs.iter().any(|m| m.outgoing && m.state == "delivered")
     });
 
     air.sim.run(Command::StopTx);
@@ -135,4 +139,35 @@ fn joins_a_net_chats_both_ways_and_stops_at_once() {
         air.tick();
     }
     assert_eq!(air.bursts, sent, "nothing after STOP");
+
+    // Leaving the mode, or closing the program, does not lose the messages.
+    air.sim.run(Command::NetStop);
+    air.sim.run(Command::SelectModule { id: "shackstack.mode.cw".into() });
+    let kept = air.messages(true);
+    assert!(kept.iter().any(|m| m.text == "HELLO FROM THE ENGINE" && m.outgoing));
+    air.sim.run(Command::SelectModule { id: NET.into() });
+    assert!(air.messages(false).iter().any(|m| m.text == "and hello back" && m.state == "received"));
+    air.sim.run(Command::ClearNetMessages);
+    assert!(air.messages(false).is_empty() && air.messages(true).is_empty());
+}
+
+#[test]
+fn listening_only_needs_no_transmitter_and_uses_none() {
+    let mut air = Air::new("net-listen");
+    let generation = air.sim.generation();
+    let listen = NetSettings { listen: true, ..NetSettings::default() };
+    air.sim.run(Command::NetStart { settings: listen, generation });
+    assert_eq!(air.net().role, "watching");
+    air.start_other();
+    air.until("the other station hosts", 150.0, |a| a.other.status(a.sim.now()).role == "host");
+    let now = air.sim.now();
+    air.other.send(now, None, words("CQ all listeners")).unwrap();
+    air.until("the text arrives", 120.0, |a| a.messages(false).iter().any(|m| m.text == "CQ all listeners"));
+    assert!(air.net().members.iter().any(|m| m.call == "N1BBB"));
+    // STOP has nothing to stop, and nothing can be sent.
+    air.sim.run(Command::StopTx);
+    assert!(air.net().on);
+    let refused = air.sim.station.handle(Command::NetSend { to: None, content: words("no") });
+    assert!(refused.is_err());
+    assert_eq!(air.bursts, 0);
 }

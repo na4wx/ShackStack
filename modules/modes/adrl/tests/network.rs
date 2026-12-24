@@ -36,6 +36,10 @@ struct Sim {
     /// The tones receivers report as usable, and those each transfer used.
     usable: Mask,
     used: Vec<Mask>,
+    /// How well a listener hears a speaker, when not 25 dB.
+    quality: std::collections::BTreeMap<(usize, usize), f32>,
+    /// Who sent each transfer, and at which level.
+    levels: Vec<(usize, u8)>,
 }
 
 const CALLS: [&str; 20] = [
@@ -81,6 +85,8 @@ impl Sim {
             log: Vec::new(),
             usable: Mask::wide(),
             used: Vec::new(),
+            quality: Default::default(),
+            levels: Vec::new(),
         }
     }
 
@@ -134,7 +140,7 @@ impl Sim {
                     control: Some(burst.control),
                     level: burst.level,
                     blocks,
-                    snr_db: 25.0,
+                    snr_db: self.quality.get(&(from, listener)).copied().unwrap_or(25.0),
                     tones: self.usable,
                 };
                 self.stations[listener].node.receive(now, &heard);
@@ -152,6 +158,7 @@ impl Sim {
                 self.log.push((now, i, burst.seconds()));
                 if !burst.blocks.is_empty() {
                     self.used.push(burst.mask);
+                    self.levels.push((i, burst.level));
                 }
                 if std::env::var_os("TRACE").is_some() {
                     let frame = shackstack_mode_adrl::wire::Frame::decode(&burst.control).unwrap();
@@ -620,15 +627,22 @@ fn junk_and_forged_frames_do_no_harm() {
     for round in 0..20_000u64 {
         let r = next();
         let author = if r & 1 == 0 { "N9BAD" } else { CALLS[(r % 3) as usize] }.to_string();
-        let body = match r % 9 {
+        let body = match r % 10 {
             0 => Body::Heartbeat(Heartbeat {
                 members: next() as u16,
                 sponsored: next() as u16,
                 succession: [next() as u8, next() as u8, next() as u8],
                 listed: 0,
                 calls: Vec::new(),
+                latest: (next() % 2 == 0).then(|| ("N9BAD".into(), next() as u16 % 5)),
             }),
-            1 => Body::Data { author, to: String::new(), number: next() as u16, total: next() as u16 },
+            1 => Body::Data {
+                author,
+                to: String::new(),
+                number: next() as u16,
+                total: next() as u16,
+                left: next() as u16,
+            },
             2 => Body::Ack {
                 author,
                 number: next() as u16,
@@ -636,12 +650,26 @@ fn junk_and_forged_frames_do_no_harm() {
                 base: next() as u16,
                 have: vec![0xFF; (next() % 30) as usize],
                 tones: [next() as u8; 8],
+                level: next() as u8,
             },
             3 => Body::Grant { holder: next() as u8, seconds: 255 },
-            4 => Body::Welcome { call: author, address: next() as u8 },
+            4 => Body::Welcome { call: author, address: next() as u8, level: next() as u8 },
             5 => Body::Join { willing: true },
-            6 => Body::Report { hears: next() as u16, missed: next() as u16, willing: true },
+            6 => Body::Report {
+                hears: next() as u16,
+                missed: next() as u16,
+                willing: true,
+                levels: vec![next() as u8 % 16; 16],
+            },
             7 => Body::Request { bytes: next() as u32 },
+            8 => Body::Need {
+                author,
+                number: next() as u16,
+                base: next() as u16 % 9,
+                have: vec![next() as u8; (next() % 3) as usize],
+                tones: [next() as u8; 8],
+                level: next() as u8,
+            },
             _ => Body::Heard { seconds: next() as u8 },
         };
         let frame = Frame {
@@ -690,19 +718,21 @@ fn junk_from_the_start_does_no_harm() {
             now += (next() % 100) as f64 / 20.0;
             let call = CALLS[(next() % 4) as usize].to_string();
             let small = |v: u64| (v % 20) as u8;
-            let body = match next() % 11 {
+            let body = match next() % 12 {
                 0 => Body::Heartbeat(Heartbeat {
                     members: next() as u16,
                     sponsored: next() as u16,
                     succession: [small(next()), small(next()), small(next())],
                     listed: 0,
                     calls: Vec::new(),
+                    latest: (next() % 2 == 0).then(|| ("N9BAD".into(), next() as u16 % 5)),
                 }),
                 1 => Body::Data {
                     author: call,
                     to: String::new(),
                     number: (next() % 5) as u16,
                     total: small(next()) as u16,
+                    left: small(next()) as u16 % 2,
                 },
                 2 => Body::Ack {
                     author: call,
@@ -711,14 +741,28 @@ fn junk_from_the_start_does_no_harm() {
                     base: next() as u16,
                     have: vec![next() as u8; 4],
                     tones: [next() as u8; 8],
+                    level: next() as u8,
                 },
                 3 => Body::Grant { holder: small(next()), seconds: next() as u8 },
-                4 => Body::Welcome { call, address: next() as u8 },
+                4 => Body::Welcome { call, address: next() as u8, level: next() as u8 },
                 5 => Body::Join { willing: true },
-                6 => Body::Report { hears: next() as u16, missed: next() as u16, willing: true },
+                6 => Body::Report {
+                    hears: next() as u16,
+                    missed: next() as u16,
+                    willing: true,
+                    levels: vec![next() as u8 % 16; 16],
+                },
                 7 => Body::Net { heard_db: 3, hears_host: true, can_relay: true },
                 8 => Body::Leave { successor: small(next()), merge: (next() % 2) as u16 },
                 9 => Body::Call { willing: true },
+                10 => Body::Need {
+                    author: call,
+                    number: (next() % 5) as u16,
+                    base: (next() % 3) as u16,
+                    have: vec![next() as u8; (next() % 3) as usize],
+                    tones: [next() as u8; 8],
+                    level: next() as u8,
+                },
                 _ => Body::Check,
             };
             let frame = Frame {
@@ -761,4 +805,100 @@ fn tones_the_receiver_reports_as_bad_are_not_used_again() {
     }
     assert_eq!(sim.used.first().map(|m| m.0[0]), Some(0xFF), "nothing was known yet");
     assert_eq!(sim.used.last().map(|m| m.0[0]), Some(0), "the report was used");
+}
+
+#[test]
+fn everyone_gets_the_whole_of_a_group_file_over_a_lossy_channel() {
+    let mut sim = Sim::new(5);
+    sim.assemble();
+    sim.block_loss = 25;
+    sim.burst_loss = 10;
+    let picture = file(12_000);
+    sim.send(1, None, picture.clone());
+    let all = |s: &Sim| [0, 2, 3, 4].iter().all(|&i| s.got(i, &picture) == 1);
+    let missing: Vec<usize> = if sim.until(900.0, all) { Vec::new() } else { (0..5).collect() };
+    assert!(missing.is_empty(), "{:?}", (0..5).map(|i| sim.got(i, &picture)).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_group_text_nobody_knew_was_missed_is_asked_for() {
+    let mut sim = Sim::new(4);
+    sim.assemble();
+    // Station 3 hears nothing at all while it is sent, by the host or a member.
+    for (from, words) in [(0, "from the host"), (1, "from a member")] {
+        let message = text(words);
+        (0..3).for_each(|i| {
+            sim.deaf.insert((i, 3));
+        });
+        sim.send(from, None, message.clone());
+        assert!(sim.until(60.0, |s| s.got(2, &message) == 1));
+        sim.deaf.clear();
+        assert!(sim.until(200.0, |s| s.got(3, &message) == 1), "{words}");
+        sim.run(60.0);
+    }
+}
+
+#[test]
+fn what_was_said_before_joining_is_not_asked_for() {
+    let mut sim = Sim::new(3);
+    sim.assemble_up_to(2);
+    let early = text("before you came");
+    sim.send(0, None, early.clone());
+    sim.run(60.0);
+    sim.start(2);
+    sim.run(400.0);
+    assert_eq!((sim.role(2), sim.got(1, &early), sim.got(2, &early)), (Role::Member, 1, 0));
+}
+
+#[test]
+fn a_short_text_goes_out_without_asking_for_a_turn() {
+    let mut sim = Sim::new(3);
+    sim.assemble();
+    let question = text("how do you copy?");
+    let number = sim.send(1, None, question.clone());
+    let sent = sim.now;
+    assert!(sim.until(20.0, |s| s.got(2, &question) == 1));
+    // The answer comes at once, in the window after the question.
+    let answer = text("loud and clear");
+    let asked = sim.now;
+    sim.send(2, None, answer.clone());
+    assert!(sim.until(12.0, |s| s.got(1, &answer) == 1));
+    println!("text {:.1} s, answer {:.1} s", asked - sent, sim.now - asked);
+    sim.run(20.0);
+    assert_eq!(sim.state(1, number), Some(Delivery::Sent));
+}
+
+#[test]
+fn speed_follows_what_the_other_end_hears() {
+    let mut sim = Sim::new(2);
+    // Station 1 is strong and hears a weak station 0.
+    sim.quality.insert((1, 0), 25.0);
+    sim.quality.insert((0, 1), 6.0);
+    sim.assemble();
+    let (up, down) = (file(3000), file(2990));
+    sim.send(1, Some(0), up.clone());
+    assert!(sim.until(300.0, |s| s.got(0, &up) == 1));
+    sim.send(0, Some(1), down.clone());
+    assert!(sim.until(300.0, |s| s.got(1, &down) == 1));
+    let first = |i: usize| sim.levels.iter().find(|l| l.0 == i).unwrap().1;
+    assert_eq!((first(1), first(0)), (8, 1), "{:?}", sim.levels);
+}
+
+#[test]
+fn a_station_that_only_listens_follows_the_net_and_never_transmits() {
+    let mut sim = Sim::new(4);
+    sim.assemble_up_to(3);
+    sim.stations[3].node.watch();
+    let now = sim.now;
+    assert!(sim.stations[3].node.send(now, None, &text("no")).is_err());
+    sim.run(70.0);
+    let hello = text("for all to read");
+    let private = text("between us");
+    sim.send(1, None, hello.clone());
+    sim.send(1, Some(2), private.clone());
+    sim.run(200.0);
+    assert_eq!((sim.got(3, &hello), sim.got(3, &private)), (1, 0));
+    assert_eq!(sim.role(3), Role::Watching);
+    assert_eq!(sim.stations[3].node.members().len(), 3);
+    assert!(sim.log.iter().all(|l| l.1 != 3));
 }

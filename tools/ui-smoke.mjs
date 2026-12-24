@@ -170,7 +170,7 @@ try {
   await shot("10-map");
   await click("Messages");
   await until(`!!document.querySelector('input[aria-label="TNC address"]')`, "messages");
-  await click("Network");
+  await click("Online");
   await until(`!!document.querySelector('input[aria-label="Cluster address"]')`, "network");
   await layoutOk("network");
   await shot("10-network");
