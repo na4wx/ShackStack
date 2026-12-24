@@ -121,7 +121,9 @@ fn clean(text: &str) -> String {
         }
     }
     let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    if out.chars().any(char::is_alphanumeric) {
+    // A lone "you" is what the model says to tones, hiss and silence.
+    let lone = out.trim_matches(|c: char| !c.is_alphanumeric()).eq_ignore_ascii_case("you");
+    if !lone && out.chars().any(char::is_alphanumeric) {
         out
     } else {
         String::new()
@@ -144,5 +146,8 @@ mod tests {
         assert_eq!(clean(" [BLANK_AUDIO]"), "");
         assert_eq!(clean("(static) CQ CQ *beep*"), "CQ CQ beep");
         assert_eq!(clean(" ."), "");
+        assert_eq!(clean(" you"), "");
+        assert_eq!(clean(" You."), "");
+        assert_eq!(clean("Thank you."), "Thank you.");
     }
 }
