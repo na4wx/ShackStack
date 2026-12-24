@@ -25,7 +25,7 @@ semver.workspace = true
 [dev-dependencies]
 shackstack-mode-ardop.workspace = true
 shackstack-builtins.workspace = true
-shackstack-mode-net.workspace = true
+shackstack-mode-adrl.workspace = true
 shackstack-mode-example-level.workspace = true
 shackstack-mode-ft8.workspace = true
 shackstack-dsp.workspace = true

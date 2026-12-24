@@ -15,7 +15,7 @@ Modes: [MODES.md](MODES.md).
 - Optional voice to text (whisper.cpp), saved frequencies, operating-screen layout, Hellschreiber fix.
 - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (345 passed, 6 ignored), `node tools/ui-smoke.mjs`, release `ShackStack.app` builds and starts (window not inspected).
 
-- ShackStack Net (2026-12-24): own OFDM protocol for chat and files (`modules/modes/net`, `crates/engine/src/net.rs`,
+- ADRL (2026-12-24): own OFDM protocol for chat and files (`modules/modes/adrl`, `crates/engine/src/net.rs`,
   `NetPanel.tsx`). Modem, network, rules and engine tests pass against simulations only; never transmitted.
 
 ## Next

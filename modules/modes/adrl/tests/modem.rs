@@ -1,7 +1,7 @@
 //! The modem through simulated radio paths.
 
-use shackstack_mode_net::modem::{modulate, Burst, Heard, Mask, Receiver, TOP_LEVEL};
-use shackstack_mode_net::radio_path::{carry, Path};
+use shackstack_mode_adrl::modem::{modulate, Burst, Heard, Mask, Receiver, TOP_LEVEL};
+use shackstack_mode_adrl::radio_path::{carry, Path};
 
 fn burst(level: u8, blocks: usize, mask: Mask) -> Burst {
     Burst {
@@ -114,7 +114,7 @@ fn a_narrow_burst_stays_inside_2800_hertz() {
     }
 }
 
-/// `cargo test -p shackstack-mode-net --release --test modem -- --ignored --nocapture`
+/// `cargo test -p shackstack-mode-adrl --release --test modem -- --ignored --nocapture`
 #[test]
 #[ignore = "a measurement, not a check"]
 fn speeds() {

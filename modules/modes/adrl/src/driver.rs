@@ -342,7 +342,7 @@ impl NetDriver for NetStation {
             samples,
             sample_rate: SAMPLE_RATE,
             band_hz: (low, high),
-            label: format!("Net: {what}"),
+            label: format!("ADRL: {what}"),
         })
     }
 

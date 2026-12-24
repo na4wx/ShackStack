@@ -76,8 +76,8 @@ impl ModeSession for Session {
 impl ModeProvider for NetProvider {
     fn manifest(&self) -> ModuleManifest {
         let mut m = ModuleManifest::receive(
-            "shackstack.mode.net",
-            "ShackStack Net",
+            "shackstack.mode.adrl",
+            "ADRL",
             "Data",
             "Chat, pictures and files with a group of stations",
             ViewKind::Net,

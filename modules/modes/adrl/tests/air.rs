@@ -2,9 +2,9 @@
 
 use shackstack_domain::module::base64;
 use shackstack_domain::net::*;
-use shackstack_mode_net::modem::{modulate, Burst, Mask, Receiver};
-use shackstack_mode_net::radio_path::{carry, Path};
-use shackstack_mode_net::NetStation;
+use shackstack_mode_adrl::modem::{modulate, Burst, Mask, Receiver};
+use shackstack_mode_adrl::radio_path::{carry, Path};
+use shackstack_mode_adrl::NetStation;
 use std::collections::VecDeque;
 
 const TICK: usize = 1200;

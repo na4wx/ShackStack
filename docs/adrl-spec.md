@@ -1,11 +1,11 @@
-# ShackStack Net: specification 0.2
+# ADRL (Adaptive Digital Radio Line): specification 0.2
 
 A chat and file network for amateur radio: one station hosts, others join, and they send text, bulletins,
 files and pictures to each other through an ordinary transceiver's audio. This document describes everything
 sent on the air, so that anyone can receive it or write their own software. Nothing is encrypted or obscured.
 
-Implemented in [modules/modes/net](../modules/modes/net). **Tested only against simulations, never on the
-air.** The reasons behind the design are in [net-protocol.md](net-protocol.md). Message format version: 0.
+Implemented in [modules/modes/adrl](../modules/modes/adrl). **Tested only against simulations, never on the
+air.** The reasons behind the design are in [adrl.md](adrl.md). Message format version: 0.
 
 Numbers are sent most significant byte first. Bit 0 is the least significant.
 

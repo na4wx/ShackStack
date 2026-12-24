@@ -1,7 +1,7 @@
 //! What the driver refuses to transmit.
 
 use shackstack_domain::net::*;
-use shackstack_mode_net::NetStation;
+use shackstack_mode_adrl::NetStation;
 
 fn settings(license: &str) -> NetSettings {
     NetSettings { license: license.into(), host: true, relay: true, repeater: false }

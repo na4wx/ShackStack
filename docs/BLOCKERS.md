@@ -20,11 +20,11 @@ for, and what triggers it is not known.
 | - | Calling queue **Work** and **Repeat** | Engine tests with a pretend radio; not used with a real one |
 | B22 | Modes other than FT8 and FT4 receiving off air; USB and AM on the radio's display | 33 modes tuned on 14 MHz (2026-12-17): only FT8 and FT4 decoded, the rest heard nothing decodable in 30 s, so quiet band and broken decoder were not told apart. The display agreed in DATA-USB. CAT reads 700 Hz higher in data and AM modes than in USB. Automatic CAT reconnect after unplugging the cable has tests but was not re-tried with the cable |
 
-## ShackStack Net (2026-12-24): never on the air
+## ADRL (2026-12-24): never on the air
 
 | Item | What is known |
 |---|---|
-| The signal through real radios and real paths | Simulated only: added noise, two-path fading, tuning and clock error ([speeds](net-protocol.md)). Radio audio filters, ALC, the FM path and how much audio width the FT-991A passes in data mode are unmeasured |
+| The signal through real radios and real paths | Simulated only: added noise, two-path fading, tuning and clock error ([speeds](adrl.md)). Radio audio filters, ALC, the FM path and how much audio width the FT-991A passes in data mode are unmeasured |
 | The timers and turn-taking with real stations | 22 network scenarios and 20,000 random ones in a simulated channel. Real transmit/receive switching times are guesses |
 | Channel-busy detection | Audio level and preamble only; a weak signal, or FM with an open squelch, may not be noticed |
 | US rules | Read from the Cornell LII copy of Part 97; 97.303 footnotes not read. Whether a picture file counts as data or image emission is not settled. Power limits are not checked |

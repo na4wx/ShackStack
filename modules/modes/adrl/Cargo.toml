@@ -1,6 +1,6 @@
 [package]
-name = "shackstack-mode-net"
-description = "ShackStack Net: a chat and file network over an amateur radio's audio."
+name = "shackstack-mode-adrl"
+description = "ADRL: a chat and file network over an amateur radio's audio."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

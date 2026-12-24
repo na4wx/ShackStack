@@ -1,5 +1,5 @@
-//! ShackStack Net: a chat and file network carried in an amateur radio's audio.
-//! Specified in `docs/net-protocol-spec.md`. Nothing here keys a transmitter or
+//! ADRL: a chat and file network carried in an amateur radio's audio.
+//! Specified in `docs/adrl-spec.md`. Nothing here keys a transmitter or
 //! opens a device; audio and time are passed in.
 
 pub mod driver;

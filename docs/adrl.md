@@ -1,10 +1,10 @@
-# ShackStack Net: design
+# ADRL (Adaptive Digital Radio Line): design
 
 A group chat on the air. One station acts as host, others join it, and they send text, bulletins, text files,
 pictures and other files to the group or to one station. Everything sent is described in
-[net-protocol-spec.md](net-protocol-spec.md).
+[adrl-spec.md](adrl-spec.md).
 
-**Status, 2026-12-24:** built as the *ShackStack Net* mode and tested only against simulated stations and
+**Status, 2026-12-24:** built as the *ADRL* mode and tested only against simulated stations and
 simulated radio paths. It has never transmitted on a real radio.
 
 ## What the operator decided
@@ -25,7 +25,7 @@ simulated radio paths. It has never transmitted on a real radio.
 
 | Question | Choice | Why |
 |---|---|---|
-| Name | ShackStack Net | The app's name; easy to change before anyone uses it |
+| Name | ADRL, Adaptive Digital Radio Line | Speed and tones adjust themselves; the operator's choice |
 | Modem | Own OFDM modem in Rust | No existing open modem was both fast and usable over USB audio |
 | Stations per net | 16 | Their callsigns fit the 5-second heartbeat |
 | Largest message | 32 KB | About 2 minutes at 2.4 kbit/s; longer would tie up the channel |
@@ -39,7 +39,7 @@ simulated radio paths. It has never transmitted on a real radio.
 
 1. Connect the radio's control and audio. Set data USB (HF) or FM (VHF and UHF), flat audio, little or no
    ALC, and reduced power: the signal has sharp peaks.
-2. Choose **ShackStack Net**, listen to the radio, choose your license class, and switch the net on.
+2. Choose **ADRL**, listen to the radio, choose your license class, and switch the net on.
 3. **STOP TX** ends everything at once. **Leave the net** says goodbye first.
 
 A remote station also stops when the connecting computer lets go of transmit control or disappears.

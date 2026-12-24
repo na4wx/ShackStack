@@ -3,9 +3,9 @@
 // Station numbers index both the stations and their callsigns.
 #![allow(clippy::needless_range_loop)]
 
-use shackstack_mode_net::message::{Content, Kind, MAX_BYTES};
-use shackstack_mode_net::modem::{Burst, Heard, Mask};
-use shackstack_mode_net::node::{Config, Delivery, Event, Node, Role};
+use shackstack_mode_adrl::message::{Content, Kind, MAX_BYTES};
+use shackstack_mode_adrl::modem::{Burst, Heard, Mask};
+use shackstack_mode_adrl::node::{Config, Delivery, Event, Node, Role};
 use std::collections::BTreeSet;
 
 struct Station {
@@ -154,7 +154,7 @@ impl Sim {
                     self.used.push(burst.mask);
                 }
                 if std::env::var_os("TRACE").is_some() {
-                    let frame = shackstack_mode_net::wire::Frame::decode(&burst.control).unwrap();
+                    let frame = shackstack_mode_adrl::wire::Frame::decode(&burst.control).unwrap();
                     let what = format!("{:?}", frame.body);
                     eprintln!(
                         "{now:.1} #{i} {}>{} {}{} blocks={} {:.1}s",
@@ -608,7 +608,7 @@ fn random_trouble_always_settles() {
 
 #[test]
 fn junk_and_forged_frames_do_no_harm() {
-    use shackstack_mode_net::wire::{Body, Frame, Heartbeat, Stage};
+    use shackstack_mode_adrl::wire::{Body, Frame, Heartbeat, Stage};
     let mut sim = Sim::new(3);
     sim.assemble();
     let net = sim.stations[0].node.net();
@@ -675,7 +675,7 @@ fn junk_and_forged_frames_do_no_harm() {
 /// it never transmits more than a little.
 #[test]
 fn junk_from_the_start_does_no_harm() {
-    use shackstack_mode_net::wire::{Body, Frame, Heartbeat, Stage};
+    use shackstack_mode_adrl::wire::{Body, Frame, Heartbeat, Stage};
     let mut v = 5u64;
     let mut next = move || {
         v = v.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(13);

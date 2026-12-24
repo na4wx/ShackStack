@@ -7,12 +7,12 @@ mod common;
 use common::Sim;
 use shackstack_domain::net::*;
 use shackstack_domain::protocol::*;
-use shackstack_mode_net::NetStation;
+use shackstack_mode_adrl::NetStation;
 use std::collections::VecDeque;
 
 const TICK: usize = 1200;
 const RATE: u32 = 12_000;
-const NET: &str = "shackstack.mode.net";
+const NET: &str = "shackstack.mode.adrl";
 
 fn settings() -> NetSettings {
     NetSettings { license: "extra".into(), host: true, relay: true, repeater: false }
