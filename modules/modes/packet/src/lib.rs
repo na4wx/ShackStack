@@ -303,13 +303,15 @@ impl ModeProvider for Packet300Provider {
 
 impl ModeProvider for Packet9600Provider {
     fn manifest(&self) -> ModuleManifest {
-        manifest(
+        let mut wide = manifest(
             "shackstack.mode.packet9600",
             "Packet 9600 G3RUH",
             "9600 baud AX.25. Needs flat FM data audio (discriminator out, direct modulator in) \
              sampled at 48 kHz; microphone and speaker audio will not work.",
-        )
-        .tuned("data-fm", &[145_825_000])
+        );
+        // Flat data audio runs far above a voice passband.
+        wide.scope_hz = 10_000;
+        wide.tuned("data-fm", &[145_825_000])
     }
 
     fn create(&self, config: SessionConfig, sink: Sink) -> Result<Box<dyn ModeSession>, ModuleError> {

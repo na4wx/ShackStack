@@ -27,4 +27,8 @@ frequencies: number[],
 /**
  * Length of a slotted mode's UTC period in seconds.
  */
-period_s: number | null, };
+period_s: number | null, 
+/**
+ * Highest audio frequency in hertz this mode has a use for: the width of the waterfall.
+ */
+scope_hz: number, };

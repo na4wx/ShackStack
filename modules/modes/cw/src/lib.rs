@@ -37,6 +37,8 @@ impl ModeProvider for CwProvider {
             max: 40.0,
             default: DEFAULT_WPM,
         });
+        // Tones are picked well below the top of a voice passband.
+        manifest.scope_hz = 1_500;
         // The CW sent from here is an audio tone, so the radio is on data USB.
         manifest.tuned(
             "data-usb",

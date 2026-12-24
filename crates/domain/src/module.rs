@@ -38,6 +38,14 @@ pub struct ModuleManifest {
     /// Length of a slotted mode's UTC period in seconds.
     #[serde(default)]
     pub period_s: Option<f64>,
+    /// Highest audio frequency in hertz this mode has a use for: the width of the waterfall.
+    #[serde(default = "scope_hz")]
+    pub scope_hz: u32,
+}
+
+/// The audio a voice receiver passes, with a little to spare.
+fn scope_hz() -> u32 {
+    3_500
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
@@ -331,6 +339,7 @@ impl ModuleManifest {
             radio_mode: String::new(),
             frequencies: Vec::new(),
             period_s: None,
+            scope_hz: scope_hz(),
         }
     }
 }

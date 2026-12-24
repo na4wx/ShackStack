@@ -383,6 +383,7 @@ export default function App() {
               <>
                 <div className="spectrum-wrap" style={{ flexBasis: `${height}%` }}>
                   <Spectrum theme={theme} lowPower={lowPower} sampleRate={source.sample_rate} selectedHz={snap.analysis_hz}
+                    widthHz={active?.manifest.scope_hz}
                     busy={snap.tx.state === "scheduled" || snap.tx.state === "transmitting"}
                     onTune={source.live && snap.rig?.connected
                       ? (hz) => void run({ type: "tune_audio", hz, generation: snap.generation }) : null}

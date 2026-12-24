@@ -16,6 +16,8 @@ const PALETTES: Record<string, [string, string, string]> = {
 
 interface Props {
   sampleRate: number;
+  /** The highest audio frequency the mode has a use for. */
+  widthHz: number | undefined;
   selectedHz: number;
   onSelect: (hz: number) => void;
   /** Moves the radio to what is clicked; `null` when there is none to move. */
@@ -35,7 +37,7 @@ function rgb(name: string): [number, number, number] {
   return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
 }
 
-export default function Spectrum({ sampleRate, selectedHz, onSelect, onTune, busy, theme, lowPower }: Props) {
+export default function Spectrum({ sampleRate, widthHz, selectedHz, onSelect, onTune, busy, theme, lowPower }: Props) {
   /** Never remembered: a click moves the radio only after being asked to in this session. */
   const [clickTunes, setClickTunes] = useState(false);
   const tuning = clickTunes && !!onTune;
@@ -43,7 +45,9 @@ export default function Spectrum({ sampleRate, selectedHz, onSelect, onTune, bus
     if (action === "waterfall") setFloor(Math.min(ceil - 10, -140 + amount));
   });
   const nyquist = sampleRate / 2;
-  const [zoom, setZoom] = useState(2);
+  // 1 fits the mode's audio; below 1 shows more of what the sound card delivers.
+  const [zoom, setZoom] = useState(1);
+  useEffect(() => setZoom(1), [widthHz]);
   const [cursor, setCursor] = useState<number | null>(null);
   const [peakHold, setPeakHold] = useState(false);
   const [floor, setFloor] = useState(() => stored("spectrumFloor", -95));
@@ -63,8 +67,11 @@ export default function Spectrum({ sampleRate, selectedHz, onSelect, onTune, bus
     localStorage.setItem("spectrumFft", String(fftSize));
     void send({ type: "set_fft_size", size: fftSize }).catch(() => {});
   }, [fftSize]);
-  const span = nyquist / zoom;
-  const lo = Math.min(Math.max(0, selectedHz - span / 2), nyquist - span);
+  // A station from before modes declared a width sends none.
+  const fitted = Math.min(nyquist, widthHz || 3500);
+  const span = Math.min(nyquist, fitted / zoom);
+  // The view starts at 0 Hz, and only follows the selected tone when that would fall outside it.
+  const lo = span >= fitted && selectedHz < span ? 0 : Math.min(Math.max(0, selectedHz - span / 2), nyquist - span);
   const hi = lo + span;
 
   const trace = useRef<HTMLCanvasElement>(null);
@@ -242,8 +249,8 @@ export default function Spectrum({ sampleRate, selectedHz, onSelect, onTune, bus
           }} /> Peak hold
         </label>
         <button aria-expanded={options} onClick={() => setOptions(!options)}>Display…</button>
-        <button onClick={() => setZoom((z) => Math.max(1, z / 2))} disabled={zoom <= 1} aria-label="Zoom out">−</button>
-        <span className="mono">{zoom}×</span>
+        <button onClick={() => setZoom((z) => z / 2)} disabled={span >= nyquist} aria-label="Zoom out">−</button>
+        <span className="mono" title="Width shown">{+(span / 1000).toFixed(1)} kHz</span>
         <button onClick={() => setZoom((z) => Math.min(8, z * 2))} disabled={zoom >= 8} aria-label="Zoom in">+</button>
       </div>
       {options && (
