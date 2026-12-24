@@ -254,10 +254,19 @@ Checks on a real radio used one Yaesu FT-991A, mostly on Linux Mint 22 with the 
 ## Remote station
 
 Run the headless service on the computer at the radio, then connect from the desktop app or a browser on another one.
-You hear the station on your own speakers and talk through your own microphone. The service is not in the installers
-yet, so [build it from source](docs/remote.md).
+You hear the station on your own speakers and talk through your own microphone.
 
-- Transmit is **off** unless the service is started with `--allow-radio-transmit`.
+On a Linux computer, one script installs the service, and running it again updates it:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/na4wx/ShackStack/main/install.sh -o install.sh
+```
+
+```bash
+bash install.sh
+```
+
+- Transmit is **off** unless you allow it when installing.
 - Without access tokens the service accepts only connections from its own computer.
 - There is no built-in encryption, so use SSH or a VPN across networks you don't trust.
 - Run the same version on both computers.
